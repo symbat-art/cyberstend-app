@@ -1,0 +1,1143 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D-стенд SSH и Nginx</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Jura:wght@500;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* Один тёмный мир: глубокий синий, как в обозревателе протоколов. Слева этапы, по центру 3D-сцена, справа обзор, снизу пакеты. */
+:root{--bg:#050b1f;--panel:#08102a;--panel-2:#0c1838;--line:#1a2b63;--ink:#dce6ff;--dim:#8fa3d8;--mute:#5d6fa5;--blue:#2d6bff;--cyan:#38bdf8;--green:#22c55e;--amber:#facc15;--purple:#a78bfa;--red:#ef4444;--orange:#fb923c;--disp:'Jura','Segoe UI',system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,Consolas,'Courier New',monospace;color-scheme:dark}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:12.5px/1.5 var(--mono);overflow:hidden}
+button,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+</style>
+</head>
+<body>
+<style>
+.app{display:grid;grid-template-rows:62px minmax(0,1fr);height:100%}
+.top{display:flex;align-items:center;gap:18px;padding:0 18px;border-bottom:1px solid var(--line);background:linear-gradient(#071030,#050b1f);min-width:0;overflow:hidden}
+.brand{display:flex;gap:12px;align-items:center;flex:none}
+.brand h1{margin:0;font:700 22px/1 var(--disp);letter-spacing:.14em;white-space:nowrap}
+.brand h1 i{color:#c9d6ff}
+.brand p{margin:4px 0 0;font:500 10px var(--mono);letter-spacing:.2em;color:var(--dim);white-space:nowrap}
+.prs{display:flex;align-items:center;gap:8px;padding-left:20px;border-left:1px solid var(--line);flex:none}
+.prs .cap{font:700 10.5px var(--disp);letter-spacing:.14em;color:var(--dim);margin-right:4px}
+.chip{min-width:42px;height:26px;padding:0 10px;border:1px solid var(--line);background:#0b1740;font:700 11px var(--mono);color:var(--dim)}
+.chip:hover{border-color:var(--blue);color:var(--ink)}
+.chip.on{background:var(--blue);border-color:var(--blue);color:#fff}
+.org{margin-left:auto;text-align:right;font-size:10.5px;color:var(--mute);line-height:1.35;white-space:nowrap}
+.org b{display:block;color:var(--dim);font:700 11px var(--disp);letter-spacing:.12em}
+</style>
+<div class="app">
+<header class="top">
+  <div class="brand">
+    <svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="#7aa2ff" stroke-width="1.6" aria-hidden="true"><path d="M20 4 35 12v16L20 36 5 28V12z"/><path d="M5 12l15 8 15-8M20 20v16" /><path d="M12.5 8 27.5 16" stroke="#38bdf8"/></svg>
+    <div><h1>SERVER <i>EXPLORER</i></h1><p>УЗНАЙТЕ, КАК ЗАЩИЩЁН НАШ СЕРВЕР</p></div>
+  </div>
+  <div class="prs"><span class="cap">ПРАКТИКИ</span><nav id="prnav" style="display:flex;gap:6px"></nav></div>
+  <div class="org"><b>ATYRAU OIL AND GAS UNIVERSITY</b>ПР №12–15 · Ubuntu Server 24.04 · VirtualBox</div>
+</header>
+<style>
+.grid{display:grid;grid-template-columns:300px minmax(0,1fr) 360px;grid-template-rows:minmax(0,1fr) auto;grid-template-areas:"left stage right" "left bottom bottom";gap:10px;padding:10px;min-height:0}
+.p{border:1px solid var(--line);background:rgba(8,16,42,.92);min-height:0;min-width:0;display:flex;flex-direction:column;position:relative}
+.ph{padding:11px 14px 8px;font:700 17px var(--disp);letter-spacing:.09em;text-transform:uppercase;flex:none}
+.scroll{overflow:auto;min-height:0;flex:1;scrollbar-width:thin;scrollbar-color:#24387a transparent}
+.left{grid-area:left}.stagebox{grid-area:stage;overflow:hidden;background:radial-gradient(ellipse at 50% 40%,#0d1b4a 0%,#070f2b 55%,#050b1f 100%)}.right{grid-area:right}.bottom{grid-area:bottom}
+/* левый список */
+.tabs{display:flex;gap:0;margin:0 12px 8px;border:1px solid var(--line);flex:none}
+.tab{flex:1;padding:6px 4px;font:700 10px var(--mono);letter-spacing:.04em;color:var(--dim);border-right:1px solid var(--line);white-space:nowrap}
+.tab:last-child{border-right:0}
+.tab .n{display:inline-block;min-width:18px;margin-left:4px;padding:0 4px;border-radius:9px;background:#18297a;color:#cfe0ff}
+.tab.on{background:#0c1f66;color:#fff}
+.st{display:flex;align-items:center;gap:10px;width:calc(100% - 20px);margin:0 10px 2px;padding:8px 10px;border:1px solid transparent;text-align:left;cursor:pointer}
+.st:hover{background:#0b1740}
+.st .dot{width:12px;height:12px;border-radius:50%;border:2px solid #3b4d8d;flex:none}
+.st.done .dot{background:var(--green);border-color:var(--green)}
+.st.cur .dot{background:var(--amber);border-color:var(--amber)}
+.st b{display:block;font:700 13px var(--mono);letter-spacing:.02em}
+.st small{display:block;color:var(--dim);font-size:11px}
+.st .ch{margin-left:auto;color:var(--dim);transition:transform .2s}
+.st.cur{border-color:#8b1d2c;background:#2a1020}
+.st.cur .ch{transform:rotate(180deg)}
+.subs{margin:0 10px 6px 20px;padding:4px 0 4px 6px;border-left:1px solid var(--line)}
+.sub{display:flex;gap:10px;width:100%;padding:6px 6px;text-align:left;cursor:pointer}
+.sub:hover{background:#0b1740}
+.sub i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#1b2757;color:#cfe0ff;font:700 11px var(--mono);font-style:normal}
+.sub.done i{background:#14532d;color:#86efac}
+.sub.cur i{background:var(--blue);color:#fff;box-shadow:0 0 0 3px rgba(45,107,255,.25)}
+.sub b{display:block;font:700 11.5px var(--mono);letter-spacing:.02em}
+.sub small{display:block;color:var(--dim);font-size:11px;line-height:1.35}
+</style>
+<main class="grid">
+<aside class="p left">
+  <div class="ph">Этапы стенда</div>
+  <div class="tabs" id="tabs"></div>
+  <div class="scroll" id="list"></div>
+</aside>
+<style>
+.stagebox canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+.stagebox canvas:active{cursor:grabbing}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lb{position:absolute;left:0;top:0;white-space:nowrap;text-align:center;line-height:1.25;text-shadow:0 0 8px #050b1f,0 0 3px #050b1f;will-change:transform,opacity;transition:opacity .25s}
+.lb b{display:block;font:700 12.5px var(--mono);color:#e6edff}
+.lb i{display:block;font:500 10.5px var(--mono);font-style:normal;color:#8fb0ff}
+.lb.gate b{font-size:11px;padding:0 6px;border:1px solid #22c55e;background:rgba(5,30,16,.8);color:#86efac}
+.lb.warn i{color:#fca5a5}
+.lb.ok i{color:#86efac}
+.hudtl{position:absolute;left:12px;top:12px;display:flex;gap:0;border:1px solid var(--line);background:rgba(8,16,42,.9);z-index:3}
+.vt{display:flex;align-items:center;gap:8px;padding:8px 14px;font:700 11.5px var(--mono);letter-spacing:.06em;color:var(--dim)}
+.vt.on{background:var(--blue);color:#fff}
+.hudtr{position:absolute;right:12px;top:12px;display:flex;gap:8px;align-items:stretch;z-index:3}
+.meter{border:1px solid var(--line);background:rgba(8,16,42,.9);padding:6px 12px;min-width:176px}
+.meter span{display:flex;justify-content:space-between;gap:12px;font:700 10.5px var(--disp);letter-spacing:.12em;color:var(--dim)}
+.meter span em{font:700 13px var(--mono);font-style:normal;color:var(--ink)}
+.bar{height:6px;margin-top:5px;background:#12204f;position:relative;overflow:hidden}
+.bar u{position:absolute;inset:0 auto 0 0;width:0;background:linear-gradient(90deg,#ef4444,#facc15 55%,#22c55e);transition:width .5s}
+.tb{border:1px solid var(--line);background:rgba(8,16,42,.9);padding:0 12px;font:700 11px var(--mono);letter-spacing:.05em;color:var(--ink)}
+.tb:hover{border-color:var(--blue)}
+.tb.hi{background:var(--blue);border-color:var(--blue);color:#fff}
+.hint{position:absolute;left:12px;bottom:10px;font-size:10.5px;color:var(--mute);z-index:2}
+.nowbox{position:absolute;left:12px;right:12px;bottom:30px;z-index:2;display:none}
+#seqv{position:absolute;inset:56px 0 0 0;overflow:auto;display:none}
+#seqv svg{display:block}
+.nogl{position:absolute;inset:0;display:none;place-items:center;text-align:center;color:var(--dim);padding:40px}
+</style>
+<section class="p stagebox" id="stagebox" aria-label="3D-сцена">
+  <canvas id="gl" aria-label="3D-модель: Windows-клиент и Ubuntu-сервер"></canvas>
+  <div id="labels"></div>
+  <div id="seqv"></div>
+  <div class="nogl" id="nogl">3D не запустился в этом браузере: включите WebGL. Таблица пакетов, терминал и диаграмма последовательности работают и без него.</div>
+  <div class="hudtl">
+    <button class="vt on" id="vnet" type="button">⌬ СЕТЬ</button>
+    <button class="vt" id="vseq" type="button">⇄ ПОСЛЕДОВАТЕЛЬНОСТЬ</button>
+  </div>
+  <div class="hudtr">
+    <div class="meter"><span>БЕЗОПАСНОСТЬ <em id="mscore">0/13</em></span><div class="bar"><u id="mbar"></u></div></div>
+    <button class="tb hi" id="bsum" type="button">ИТОГ</button>
+    <button class="tb" id="bgl" type="button">? СЛОВАРИК</button>
+    <button class="tb" id="bcam" type="button" title="Вернуть камеру на этап">⟲ КАМЕРА</button>
+  </div>
+  <div class="hint" id="hint">Перетащите мышью, чтобы вращать · колесо — масштаб</div>
+</section>
+<style>
+.ov{padding:2px 16px 16px}
+.badge{display:inline-flex;align-items:center;gap:7px;padding:3px 10px;border:1px solid #14532d;background:#06260f;color:#86efac;font:700 10.5px var(--mono);letter-spacing:.06em}
+.badge::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--green)}
+.badge.wait{border-color:#3b4d8d;background:#0b1740;color:var(--dim)}.badge.wait::before{background:#5d6fa5}
+.ttl{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin:4px 0 2px}
+.ttl h2{margin:0;font:700 30px/1.05 var(--disp);letter-spacing:.07em}
+.ssub{color:#bcd0ff;font-size:12.5px;margin:0 0 10px}
+.desc{font-size:11.5px;line-height:1.75;color:#c9d6f7;margin:0 0 10px}
+.nowx{margin:0 0 12px;padding:8px 10px;border-left:3px solid var(--cyan);background:#0a1a44;font-size:11.5px;line-height:1.55;color:#e6edff}
+.now small{display:block;font:700 10px var(--disp);letter-spacing:.14em;color:var(--cyan);margin-bottom:2px}
+.kv{width:100%;border-collapse:collapse;border-top:1px solid var(--line)}
+.kv th,.kv td{padding:7px 0;border-bottom:1px solid #10204f;vertical-align:top;text-align:left;font-size:11.5px}
+.kv th{width:42%;font:700 11px var(--disp);letter-spacing:.06em;color:#e6edff;text-transform:uppercase;padding-right:8px}
+.kv td{color:#c9d6f7}
+.cb{margin:12px 0 0}
+.cb h4{margin:0 0 5px;font:700 10.5px var(--disp);letter-spacing:.14em;color:var(--cyan)}
+.cb pre{margin:0;padding:8px 10px;background:#040918;border:1px solid var(--line);color:#a9ffcb;font:11px/1.55 var(--mono);white-space:pre-wrap;word-break:break-word}
+.cb p{margin:0;font-size:11.5px;line-height:1.65;color:#c9d6f7}
+.cb.q h4{color:var(--amber)}
+.cb.r h4{color:#fca5a5}
+.cb em{display:block;margin-top:5px;font-style:normal;color:#86efac}
+</style>
+<aside class="p right">
+  <div class="ph">Обзор этапа</div>
+  <div class="scroll ov" id="ov"></div>
+</aside>
+<style>
+.bh{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line);flex:none}
+.bt{display:flex;gap:2px}
+.btab{padding:4px 12px;font:700 15px var(--disp);letter-spacing:.09em;color:var(--dim);border-bottom:2px solid transparent}
+.btab.on{color:#fff;border-color:var(--blue)}
+.leg{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--dim)}
+.leg span{display:inline-flex;align-items:center;gap:5px}
+.leg i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.bb{flex:none;height:0;overflow:hidden;position:relative}
+.bottom.open .bb{height:clamp(190px,28vh,300px);border-top:1px solid var(--line)}
+.view{position:absolute;inset:0;overflow:auto;scrollbar-width:thin;scrollbar-color:#24387a transparent}
+.tbl{width:100%;border-collapse:collapse;font-size:12px}
+.tbl th{position:sticky;top:0;z-index:1;background:#0a1536;text-align:left;font:700 10.5px var(--disp);letter-spacing:.12em;color:#b8c7f5;padding:7px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:6px 10px;border-bottom:1px solid #101d46;vertical-align:top}
+.tbl td.i{min-width:260px;line-height:1.45}
+.tbl tr.new{animation:nw .7s ease-out}
+@keyframes nw{from{background:#16327a}to{background:transparent}}
+.nb{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;color:#fff;font:700 11px var(--mono)}
+.empty{padding:26px 18px;color:var(--dim)}
+#term{margin:0;padding:10px 14px;font:12px/1.6 var(--mono);white-space:pre-wrap;word-break:break-word;background:#030715}
+#term .c{color:#7aa2ff}#term .s{color:#4ade80}#term .g{color:#86efac}#term .r{color:#fca5a5}#term .o{color:#c9d6f7}#term .h{color:var(--amber);display:block;margin-top:8px;border-top:1px dashed #2b3c7a;padding-top:5px}
+.sh{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;padding:10px 12px}
+.shi{display:flex;gap:10px;padding:8px 10px;border:1px solid var(--line);background:#09133a}
+.shi.on{border-color:#14532d;background:#07240f}
+.shi .k{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;border:2px solid #3b4d8d;font-size:11px;font-weight:700}
+.shi.on .k{background:var(--green);border-color:var(--green);color:#052e16}
+.shi b{display:block;font-size:12px}
+.shi small{display:block;color:var(--dim);font-size:11px;line-height:1.4}
+</style>
+<section class="p bottom" id="bottom">
+  <div class="coach">
+    <div class="cl" id="cl"></div>
+    <div class="cc" id="cc" aria-live="polite"></div>
+    <div class="cr">
+      <button id="bstep" class="big pulse" type="button" title="Следующий шаг (→)">НАЧАТЬ ›</button>
+      <div class="r2"><button id="bprev" type="button" title="Шаг назад (←)">‹ Назад</button><button id="bplay" type="button" title="Сам пойдёт по шагам (пробел)">▶ Авто</button></div>
+      <div class="r2"><button id="breset" type="button" title="Начать заново">↺ Сначала</button><select id="spd" aria-label="Скорость"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></div>
+    </div>
+  </div>
+  <div class="bh">
+    <div class="bt" id="btabs">
+      <button class="btab on" data-v="pk" type="button">ПОТОК ПАКЕТОВ</button>
+      <button class="btab" data-v="tm" type="button">ТЕРМИНАЛ</button>
+      <button class="btab" data-v="sh" type="button">ЗАЩИТА</button>
+    </div>
+    <div class="leg" id="leg">
+      <span><i style="background:#22c55e"></i>TCP</span><span><i style="background:#38bdf8"></i>SSH</span><span><i style="background:#facc15"></i>HTTP</span><span><i style="background:#a78bfa"></i>TLS</span><span><i style="background:#fb923c"></i>SQL</span><span><i style="background:#ef4444"></i>ОТКАЗ</span>
+      <span style="font-style:italic;color:var(--mute)">куб — зашифровано, шар — открытый текст</span>
+    </div>
+    <button class="tb2" id="bdet" type="button">ПОДРОБНОСТИ ▾</button>
+  </div>
+  <div class="bb">
+    <div class="view" id="v-pk"></div>
+    <div class="view" id="v-tm" style="display:none"><pre id="term"></pre></div>
+    <div class="view" id="v-sh" style="display:none"></div>
+  </div>
+</section>
+</main>
+</div>
+<div class="mod" id="welcome" role="dialog" aria-modal="true" aria-labelledby="wtt">
+  <div class="mc">
+    <h3 id="wtt">Привет! Это тренажёр «Как защитить сервер»</h3>
+    <p>Ты играешь за свой <b>ПК с Windows</b> (это КЛИЕНТ). Тебе нужно зайти на <b>сервер с Linux</b> и сделать его безопасным. Разбираемся по шагам, ничего заранее знать не нужно.</p>
+    <ol>
+      <li>Нажимай большую синюю кнопку <b>ДАЛЬШЕ</b> внизу справа.</li>
+      <li>Читай подсказку внизу: что происходит и <b>какую команду вводят</b> в терминале.</li>
+      <li>Смотри на схему: <b style="color:#facc15">жёлтая стрелка ▼</b> показывает, где это происходит. Схему можно крутить мышью.</li>
+      <li>Не понял слово? Нажми <b>? СЛОВАРИК</b> над схемой.</li>
+    </ol>
+    <p class="sm">Шарик на схеме это открытое сообщение, кубик это зашифрованное. Красный ✕ значит «не пустили».</p>
+    <div class="mb"><button class="big2" id="wgo" type="button">Поехали</button></div>
+  </div>
+</div>
+<div class="mod" id="gloss" role="dialog" aria-modal="true" aria-labelledby="gtt" style="display:none">
+  <div class="mc wide"><button class="sx" id="gx" type="button" aria-label="Закрыть">✕</button><h3 id="gtt">Словарик: что значат слова</h3><dl id="gl"></dl></div>
+</div>
+<style>
+.sum{position:absolute;inset:56px 12px 12px 12px;z-index:5;display:none;background:rgba(5,11,31,.96);border:1px solid var(--blue);overflow:auto;padding:18px 20px;backdrop-filter:blur(6px)}
+.sum.open{display:block}
+.sum h3{margin:0 0 10px;font:700 21px var(--disp);letter-spacing:.1em}
+.sum h4{margin:0 0 8px;font:700 12px var(--disp);letter-spacing:.14em;color:var(--cyan)}
+.sx{position:absolute;right:12px;top:10px;width:30px;height:30px;border:1px solid var(--line);font-size:16px}
+.sg{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:22px}
+.rel{padding:10px 12px;border:1px dashed #2b3c7a;background:#08122f;line-height:1.7;font-size:12px;margin-bottom:14px;color:#c9d6f7}
+.rel b{color:#fff}
+.sc{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+.sc strong{font:700 36px/1 var(--disp)}
+.sc span{color:var(--dim);font-size:11.5px;line-height:1.5}
+.ml{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.ml li{display:flex;gap:10px;padding:7px 10px;border:1px solid var(--line);background:#09133a;font-size:11.5px;line-height:1.45}
+.ml li.on{border-color:#14532d;background:#07240f}
+.ml li .k{flex:none;width:18px;height:18px;border-radius:50%;display:grid;place-items:center;border:2px solid #3b4d8d;font-size:10px;font-weight:700;margin-top:1px}
+.ml li.on .k{background:var(--green);border-color:var(--green);color:#052e16}
+.ml li small{display:block;color:var(--dim)}
+.fx li{border-color:#2b3c7a}
+.fx li .k{border-color:var(--cyan);color:var(--cyan)}
+.cm{margin:6px 0;padding:6px 9px;background:#040918;border:1px solid var(--line);color:#a9ffcb;font:11.5px/1.6 var(--mono);white-space:pre-wrap;word-break:break-word}
+.cm .pc{color:#7aa2ff}.cm .ps{color:#4ade80}.cm .pq{color:#fb923c}.cm .pe,.cm .pt{color:var(--amber)}
+.it{font-weight:700;color:#e6edff;line-height:1.45}
+.ex{margin-top:4px;padding:6px 9px;border-left:3px solid var(--cyan);background:#0a1a44;color:#d5e1ff;font-size:11.5px;line-height:1.6}
+.ex b{display:block;font:700 10px var(--disp);letter-spacing:.14em;color:var(--cyan);margin-bottom:1px}
+.tbl td.i{min-width:420px;max-width:760px}
+.stepsw{margin-top:4px}
+#stepsb{display:grid;gap:6px}
+.stp{display:flex;gap:10px;width:100%;padding:8px 9px;text-align:left;border:1px solid var(--line);background:#09133a;opacity:.62}
+.stp:hover{opacity:1;border-color:var(--blue)}
+.stp.done{opacity:1;border-color:#14532d}
+.stp.cur{opacity:1;border-color:var(--blue);background:#0d1f66;box-shadow:0 0 0 2px rgba(45,107,255,.25)}
+.stp i{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#1b2757;color:#cfe0ff;font:700 11px var(--mono);font-style:normal}
+.stp.done i{background:#14532d;color:#86efac}.stp.cur i{background:var(--blue);color:#fff}
+.stp span{min-width:0;flex:1}
+.stp b{display:block;font:700 11.5px/1.45 var(--mono);color:#e6edff}
+.stp small{display:block;margin-top:4px;font-size:11.5px;line-height:1.6;color:#c9d6f7}
+.coach{display:grid;grid-template-columns:210px minmax(0,1fr) 230px;border-bottom:1px solid var(--line);background:linear-gradient(#0a1640,#08102a)}
+.cl{padding:12px 14px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:3px;min-width:0}
+.cl small{font-size:11px;color:var(--dim)}
+.cl b{font:700 19px/1.2 var(--disp);letter-spacing:.05em}
+.pb{height:6px;background:#12204f;margin:8px 0 3px}.pb u{display:block;height:100%;background:var(--blue);transition:width .4s}
+.cc{padding:10px 18px 12px;min-width:0;max-height:250px;overflow:auto;scrollbar-width:thin;scrollbar-color:#24387a transparent}
+.kick{display:block;font:700 10.5px var(--disp);letter-spacing:.14em;color:var(--cyan)}
+.kick.c2{margin-top:9px;color:var(--amber);display:flex;align-items:center;gap:10px}
+.kick.c3{margin-top:9px;color:var(--dim);font-weight:500}
+.say{margin:4px 0 0;font-size:16px;line-height:1.6;color:#f1f5ff}
+.cpy{height:22px;padding:0 9px;border:1px solid var(--line);background:#0b1740;font:700 10px var(--mono);letter-spacing:.04em;color:var(--ink)}
+.cpy:hover{border-color:var(--blue)}
+.cr{padding:12px 14px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:8px;justify-content:center}
+.cr .big{height:56px;background:var(--blue);border:1px solid var(--blue);color:#fff;font:700 18px var(--disp);letter-spacing:.1em;box-shadow:0 0 0 0 rgba(45,107,255,.6)}
+.cr .big:hover{background:#3b78ff}
+.cr .big.pulse{animation:pl 1.6s infinite}
+@keyframes pl{70%{box-shadow:0 0 0 12px rgba(45,107,255,0)}100%{box-shadow:0 0 0 0 rgba(45,107,255,0)}}
+.r2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.r2 button,.r2 select{height:32px;border:1px solid var(--line);background:#0a1538;font:700 11px var(--mono);padding:0 6px}
+.r2 button:hover,.r2 select:hover{border-color:var(--blue)}
+.r2 button:disabled{opacity:.4;cursor:default}
+.tb2{margin-left:auto;height:30px;padding:0 14px;border:1px solid var(--line);background:#0b1740;font:700 11px var(--mono);letter-spacing:.06em;color:#cfe0ff}
+.tb2:hover{border-color:var(--blue)}
+.bh .btab{font-size:13px;padding:3px 10px}
+.intro{margin:8px 0 14px;font-size:14px;line-height:1.7;color:#f1f5ff}
+details.more{margin-top:14px;border:1px solid var(--line);background:#08122f}
+details.more summary{cursor:pointer;padding:10px 12px;font:700 11.5px var(--mono);color:var(--cyan)}
+details.more[open] summary{border-bottom:1px solid var(--line)}
+details.more>*:not(summary){margin-left:12px;margin-right:12px}
+details.more>.kv{width:calc(100% - 24px)}
+details.more>.desc{margin-top:10px}
+details.more>.cb:last-child{margin-bottom:12px}
+.badge.go{border-color:#1e3a8a;background:#0b1f66;color:#bcd0ff}.badge.go::before{background:var(--blue)}
+.mod{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(3,7,20,.84);padding:16px;overflow:auto}
+.mc{position:relative;max-width:640px;width:100%;background:#09132f;border:1px solid var(--blue);padding:24px 28px;max-height:calc(100% - 20px);overflow:auto}
+.mc.wide{max-width:860px}
+.mc h3{margin:0 0 12px;font:700 24px/1.2 var(--disp);letter-spacing:.05em}
+.mc p{font-size:14px;line-height:1.7;color:#dbe6ff}.mc p.sm{font-size:12px;color:var(--dim)}
+.mc ol{margin:10px 0;padding-left:22px;font-size:14px;line-height:1.75;color:#f1f5ff}.mc li{margin-bottom:6px}
+.mb{margin-top:16px;display:flex;justify-content:flex-end}
+.big2{height:48px;padding:0 34px;background:var(--blue);color:#fff;font:700 17px var(--disp);letter-spacing:.1em}
+.big2:hover{background:#3b78ff}
+.mc .sx{position:absolute;right:12px;top:12px;width:30px;height:30px;border:1px solid var(--line);font-size:16px}
+#gl{margin:0}#gl dt{margin-top:12px;font:700 14px var(--mono);color:var(--cyan)}#gl dd{margin:2px 0 0;font-size:13.5px;line-height:1.65;color:#e6edff}
+.mc dl{margin:0}
+@media (max-width:760px){.coach{grid-template-columns:1fr}.cl,.cr{border:0}.cc{max-height:none}}
+@media (max-width:1180px){.grid{grid-template-columns:260px minmax(0,1fr) 320px}}
+@media (max-width:980px){
+ body{overflow:auto}.app{height:auto;grid-template-rows:auto auto}
+ .top{flex-wrap:wrap;padding:10px 14px;gap:10px;overflow:visible}.org{display:none}.prs{border:0;padding:0}
+ .grid{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"stage" "right" "left" "bottom";height:auto}
+ .stagebox{height:62vh;min-height:420px}.right,.left{max-height:none}.left .scroll{max-height:420px}.bottom{height:auto}
+ .sg{grid-template-columns:1fr}.meter{min-width:130px}.hudtr{flex-wrap:wrap;justify-content:flex-end;left:12px;top:56px}.hint{display:none}
+}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+'use strict';
+var $=function(id){return document.getElementById(id)};
+var esc=function(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})};
+
+/* ====================== ДАННЫЕ ====================== */
+var CL='192.168.56.1',SV='192.168.56.101',AT='192.168.56.77',NAT='10.0.2.15';
+var PCOL={TCP:'#22c55e',SSH:'#38bdf8',HTTP:'#facc15',TLS:'#a78bfa',SQL:'#fb923c',DHCP:'#60a5fa',LINUX:'#5eead4',ACT:'#8fa3d8'};
+var RED='#ef4444';
+
+var SHIELDS=[
+ {id:'hostonly',n:'Host-only сеть',pr:'ПР12',t:'Сервер виден только с вашего ПК, а не из всей сети'},
+ {id:'key',n:'SSH-ключ ed25519',pr:'ПР12',t:'Подбор и кража пароля: секрет по сети не идёт'},
+ {id:'noroot',n:'Вход root запрещён',pr:'ПР12',t:'Атаки на заранее известную учётку root'},
+ {id:'nopass',n:'Пароль в SSH отключён',pr:'ПР12',t:'Перебор паролей (брутфорс)'},
+ {id:'ufw',n:'UFW: deny incoming',pr:'ПР12',t:'Сканирование и доступ к лишним портам'},
+ {id:'f2b',n:'Fail2ban',pr:'ПР13',t:'Перебор: адрес нарушителя банится на 10 минут'},
+ {id:'chmod',n:'Права 640 и группы',pr:'ПР13',t:'Чтение файлов теми, кому они не нужны'},
+ {id:'pglocal',n:'База только на localhost',pr:'ПР14',t:'Прямое подключение к PostgreSQL из сети'},
+ {id:'rbac',n:'Роли PostgreSQL',pr:'ПР14',t:'Кассир не видит таблицу зарплат'},
+ {id:'scram',n:'scram-sha-256 и хеши',pr:'ПР14',t:'Утечка паролей из самой базы'},
+ {id:'proxy',n:'Reverse proxy Nginx',pr:'ПР15',t:'Прямой доступ к приложению на порту 8080'},
+ {id:'redirect',n:'Редирект 80 → 443',pr:'ПР15',t:'Случайная работа по открытому HTTP'},
+ {id:'tls',n:'HTTPS / TLS',pr:'ПР15',t:'Перехват логинов и паролей в сети'}
+];
+var FLEX=[
+ ['Один вход, много приложений','Новый сайт это новый server-блок Nginx. Наружу не нужно открывать ни одного нового порта.'],
+ ['Бэкенд меняется без ведома клиента','Python-сервер можно заменить на Node или Django: правится одна строка proxy_pass.'],
+ ['TLS настраивается в одном месте','Самоподписанный сертификат стенда меняется на Let\'s Encrypt правкой двух путей в конфигурации Nginx.'],
+ ['Права выдаются ролями, а не людям','Новый сотрудник это строка usermod -aG finance или GRANT роли в PostgreSQL.'],
+ ['Доступ по ключам легко отозвать','Удалили строку из authorized_keys, и доступ закрыт. Пароль сервера менять не нужно.'],
+ ['Правила защиты настраиваются','maxretry, bantime, порты UFW и методы pg_hba.conf меняются одной командой или строкой.'],
+ ['Стенд переносится на облако','Две сети ВМ (NAT и Host-only) заменяются на публичный и приватный интерфейсы, команды остаются теми же.']
+];
+
+var STAGES=[
+{id:1,g:'conn',pr:'ПР №12 · шаги 1–5',prc:'ПР12',title:"Подготовка",sub:"Windows и сервер связаны",
+ subs:[["Создаём сервер", "Виртуальный компьютер"], ["Подключаем сети", "Интернет и закрытая сеть"], ["Ставим Ubuntu", "Не забыть галочку OpenSSH"], ["Обновляем", "Свежие программы"]],
+ intro:"Представь: у тебя на столе ПК с Windows. Это КЛИЕНТ. Внутри него живёт второй компьютер на Linux. Это СЕРВЕР. Сначала соединим их «проводом» и подготовим сервер.",
+ desc:'Клиент это ваш Windows-ПК. На нём в VirtualBox запущена виртуальная машина ubuntu-lab с Ubuntu Server 24.04, это сервер. Адаптер NAT даёт серверу выход в интернет для apt, адаптер Host-only создаёт закрытую сеть 192.168.56.0/24 только между ПК и сервером.',
+ rows:[['Практика','ПР №12, шаги 1–5'],['Клиент','Windows-хост 192.168.56.1'],['Сервер','ubuntu-lab 192.168.56.101'],['Сеть','Host-only 192.168.56.0/24'],['Выход в сеть','NAT 10.0.2.15 (только исходящие)'],['Ресурсы ВМ','2–4 ГБ ОЗУ, 2 CPU, 25 ГБ']],
+ cmd:'ip a\nsudo apt update\nsudo apt upgrade -y',
+ risk:'Оставили только NAT: подключиться по SSH с хоста не получится, NAT не пропускает входящие без проброса портов. Ещё мешает включённый Hyper-V или выключенная виртуализация VT-x/AMD-V.',
+ q:'Чем NAT отличается от Host-only и зачем серверу два адаптера?',a:'NAT выпускает сервер в интернет (apt), но не принимает входящие. Host-only даёт стабильную закрытую сеть с хостом для SSH.',
+ cam:[-3,0.5,-3,28,0.45,1.0]},
+{id:2,g:'conn',pr:'ПР №12 · шаг 5',prc:'ПР12',title:"Вход по паролю",sub:"Первый раз заходим на сервер",
+ subs:[["Стучимся в дверь", "Порт 22"], ["Знакомство", "Договариваемся о шифре"], ["Проверяем сервер", "Тот ли это сервер?"], ["Вводим пароль", "Внутри шифрованной линии"], ["Мы внутри", "Командная строка сервера"]],
+ intro:"Хотим зайти на сервер из Windows. Это как позвонить в дверь и назвать пароль. Работает, но пароль можно угадать, поэтому дальше сделаем надёжнее.",
+ desc:'Windows открывает TCP-соединение на порт 22. Стороны обмениваются версиями SSH, договариваются об алгоритмах и вычисляют общий ключ. С этого момента канал зашифрован, и только внутри него клиент отправляет пароль. Это работает, но пароль можно подобрать перебором.',
+ rows:[['Практика','ПР №12, шаг 5'],['Порт','22/tcp'],['Транспорт','TCP'],['Шифрование','chacha20-poly1305 после KEX'],['Проверка сервера','отпечаток ed25519'],['Слабое место','подбор пароля']],
+ cmd:'ssh admin1@192.168.56.101',
+ risk:'Остановиться на входе по паролю. Он уязвим для перебора, поэтому дальше переходим на ключи.',
+ q:'Что проверяет клиент при первом подключении?',a:'Отпечаток (fingerprint) ключа сервера. Так защищаются от подмены сервера (атака MITM).',
+ cam:[-3.5,1,-0.5,21,0.35,1.0]},
+{id:3,g:'conn',pr:'ПР №12 · шаг 6',prc:'ПР12',title:"Вход по ключу",sub:"Вместо пароля — ключ",
+ subs:[["Делаем ключи", "Замок и ключ"], ["Отдаём замок серверу", "Копируем публичный ключ"], ["Сервер запомнил замок", "Файл authorized_keys"], ["Доказываем ключом", "Подписываем число"], ["Входим без пароля", "Ключ подошёл"]],
+ intro:"Пароль можно угадать, а ключ почти нельзя. Делаем пару: замок (повесим на сервер) и ключ (останется у тебя). Подошёл ключ, и дверь открывается.",
+ desc:'Пара ключей создаётся на Windows: приватный остаётся на ПК, публичный копируется в ~/.ssh/authorized_keys. При входе сервер присылает случайный вызов, клиент подписывает его приватным ключом, сервер проверяет подпись публичным. Секрет по сети не передаётся, перебирать нечего.',
+ rows:[['Практика','ПР №12, шаг 6'],['Порт','22/tcp'],['Алгоритм','ed25519'],['Приватный ключ','только на Windows-ПК'],['Публичный ключ','authorized_keys на сервере'],['Защищает от','подбора пароля']],
+ cmd:'ssh-keygen -t ed25519\nssh-copy-id admin1@192.168.56.101\n# Windows без ssh-copy-id, PowerShell:\ntype $env:USERPROFILE\\.ssh\\id_ed25519.pub | ssh admin1@192.168.56.101 "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"',
+ risk:'Скопировали не публичный (.pub) файл или потеряли приватный ключ: вход станет невозможен.',
+ q:'Почему вход по SSH-ключу безопаснее пароля?',a:'Приватный ключ не покидает ПК, он длинный и случайный. Подпись нельзя перебрать, как короткий пароль.',
+ cam:[-3.5,1,-0.5,21,0.35,1.0]},
+{id:4,g:'conn',pr:'ПР №12 · шаг 7',prc:'ПР12',title:"Закрываем лишнее в SSH",sub:"Нельзя root и пароль",
+ subs:[["Открываем настройки", "Файл sshd_config"], ["Запрещаем root", "PermitRootLogin no"], ["Запрещаем пароль", "Только ключи"], ["Перезапускаем SSH", "Старое окно не закрываем"], ["Проверяем", "Root и пароль не работают"]],
+ intro:"Теперь закрываем лишнее: запрещаем заходить как root и по паролю. Остаётся единственный путь: по ключу.",
+ desc:'Только после того, как вход по ключу заработал, в sshd_config запрещают вход под root и по паролю. Теперь злоумышленнику нужен и логин, и ваш приватный ключ. Старую сессию держат открытой, пока новая не проверена.',
+ rows:[['Практика','ПР №12, шаг 7'],['Файл','/etc/ssh/sshd_config'],['PermitRootLogin','no'],['PasswordAuthentication','no'],['PubkeyAuthentication','yes'],['Применение','systemctl restart ssh']],
+ cmd:'sudo nano /etc/ssh/sshd_config\n  PermitRootLogin no\n  PasswordAuthentication no\n  PubkeyAuthentication yes\nsudo systemctl restart ssh',
+ risk:'Отключили пароль до проверки ключа и закрыли сессию: доступ потерян. Держите одну сессию открытой, пока не проверите вход в новом окне.',
+ q:'Зачем отключать вход под root по SSH?',a:'Логин root есть на каждой системе, атакующему не надо его угадывать. Работают под обычным пользователем, а права повышают через sudo, и действия остаются в журнале.',
+ cam:[-1.5,1,-1.5,19,0.4,1.0]},
+{id:5,g:'prot',pr:'ПР №12 · шаг 8',prc:'ПР12',title:"Файрвол UFW",sub:"Закрываем все двери, кроме одной",
+ subs:[["Всё закрыть", "Запрещаем входящее"], ["Открыть дверь SSH", "Порт 22, и сразу первым"], ["Включить файрвол", "ufw enable"], ["Проверить правила", "ufw status"], ["Пробуем чужие порты", "Они закрыты"]],
+ intro:"Файрвол это охранник у забора. Правило: никого не пускать, кроме тех, кто идёт к двери SSH. Остальные двери закрыты наглухо.",
+ desc:'Принцип: запретить всё входящее и открыть только нужное. Правило для SSH добавляют первым, иначе экран отрежет вашу же сессию. После ufw enable перед сервером вырастает стена, в которой открыт только порт 22.',
+ rows:[['Практика','ПР №12, шаг 8'],['Политика','deny incoming, allow outgoing'],['Открыто','22/tcp (OpenSSH)'],['Защищает от','сканирования и лишних портов'],['Проверка','ufw status verbose']],
+ cmd:'sudo ufw default deny incoming\nsudo ufw default allow outgoing\nsudo ufw allow OpenSSH\nsudo ufw enable\nsudo ufw status verbose',
+ risk:'Включить UFW до allow OpenSSH: межсетевой экран заблокирует собственное SSH-соединение.',
+ q:'Что делает ufw default deny incoming и почему это правильная база?',a:'Блокирует любое входящее соединение без явного разрешения. Меньше открытых портов, меньше поверхность атаки.',
+ cam:[-2,1,-1,17,0.6,0.95]},
+{id:6,g:'prot',pr:'ПР №13 · шаги 1–3',prc:'ПР13',title:"Права на файлы",sub:"Кто что может читать",
+ subs:[["Кассир и группа", "Создаём пользователей"], ["Закрываем файл", "Права 640"], ["Кассир читает файл", "Он в группе"], ["Убираем из группы", "deluser"], ["Доступ закрыт", "Permission denied"]],
+ intro:"Не каждому можно читать всё. Файл с зарплатами открыт только группе finance. Если убрать кассира из группы, он теряет доступ.",
+ desc:'Файл /srv/salary.txt принадлежит root:finance с правами 640: владелец читает и пишет, группа finance только читает, остальным доступа нет. Кассир cashier читает файл, пока состоит в группе. Убрали из группы, и он получает Permission denied.',
+ rows:[['Практика','ПР №13, шаги 1–3'],['Права','640 = rw- r-- ---'],['Владелец','root:finance'],['Принцип','least privilege'],['Нельзя','chmod 777']],
+ cmd:'sudo adduser cashier\nsudo groupadd finance\nsudo usermod -aG finance cashier\nsudo chown root:finance /srv/salary.txt\nsudo chmod 640 /srv/salary.txt\nsudo deluser cashier finance',
+ risk:'chmod 777 даёт полный доступ всем. Это грубая брешь и частая причина утечек.',
+ q:'Что делает chmod 640 и кому какие права назначает?',a:'Владельцу чтение и запись, группе только чтение, остальным ничего. Три набора прав: владелец, группа, остальные.',
+ cam:[2.5,0.5,-3.2,14,0.5,0.95]},
+{id:7,g:'prot',pr:'ПР №13 · шаги 4–5',prc:'ПР13',title:"Защита от подбора",sub:"Fail2ban банит взломщика",
+ subs:[["Ставим охранника", "Fail2ban"], ["Задаём правило", "5 ошибок, бан 10 минут"], ["Взломщик подбирает", "Неверные пароли"], ["Бан", "Адрес в чёрном списке"], ["Снимаем бан", "unbanip"]],
+ intro:"Взломщик пробует пароли подряд. Fail2ban считает ошибки: набралось 5, и адрес взломщика попадает в бан на 10 минут.",
+ desc:'Fail2ban читает журнал входа и считает неудачные попытки. После 5 ошибок за 10 минут адрес нарушителя блокируется на 10 минут правилом межсетевого экрана, и следующие пакеты отбрасываются ещё до sshd. Бан снимают командой unbanip.',
+ rows:[['Практика','ПР №13, шаги 4–5'],['Jail','[sshd]'],['maxretry','5 попыток'],['findtime','10 минут'],['bantime','10 минут'],['Проверка','fail2ban-client status sshd']],
+ cmd:'sudo apt install fail2ban -y\nsudo nano /etc/fail2ban/jail.local\n  [sshd]\n  enabled = true\n  maxretry = 5\n  bantime = 10m\n  findtime = 10m\nsudo systemctl restart fail2ban\nsudo fail2ban-client status sshd\nsudo fail2ban-client set sshd unbanip 192.168.56.77',
+ risk:'Проверили бан со своего же ПК и заблокировали себя. Снимайте бан командой unbanip.',
+ q:'На основании чего Fail2ban блокирует адреса?',a:'Анализирует журналы входа, считает неудачные попытки по IP за findtime и при превышении maxretry добавляет блокирующее правило на bantime.',
+ cam:[-3.5,1,-3.5,19,0.5,1.0]},
+{id:8,g:'prot',pr:'ПР №14',prc:'ПР14',title:"База данных",sub:"Роли и пароли в базе",
+ subs:[["Ставим базу", "Слушает только изнутри"], ["Создаём таблицы", "Продажи и зарплаты"], ["Выдаём права", "Роли cashier и manager"], ["Способ входа", "scram-sha-256"], ["Как хранятся пароли", "Хеш, а не пароль"]],
+ intro:"В базе лежат продажи и зарплаты. Кассир видит продажи, но зарплаты ему нельзя. Пароли хранятся не как есть, а «перемолотыми» (это называется хеш).",
+ desc:'База company содержит таблицы sales и salaries. Кассир читает и добавляет продажи, но таблица зарплат ему закрыта: permission denied. СУБД слушает только 127.0.0.1:5432, а пароли ролей в pg_authid лежат хешами SCRAM-SHA-256, а не открытым текстом.',
+ rows:[['Практика','ПР №14'],['Порт','5432 на 127.0.0.1'],['Роли','cashier, manager'],['Аутентификация','scram-sha-256'],['Пароли','хеш и соль'],['Принцип','RBAC, least privilege']],
+ cmd:'sudo -u postgres psql\nCREATE ROLE cashier LOGIN PASSWORD \'...\';\nGRANT SELECT, INSERT ON sales TO cashier;\nGRANT SELECT ON salaries TO manager;\npsql -U cashier -d company -h localhost\nSELECT * FROM salaries;  -- permission denied',
+ risk:'Отдать приложению права владельца или суперпользователя. Выдавайте ровно те права, что нужны, на конкретные таблицы.',
+ q:'Зачем пароли хранят хешами и что такое соль?',a:'Из хеша нельзя получить пароль, поэтому утечка базы не раскрывает пароли. Соль это случайная добавка к каждому паролю: одинаковые пароли дают разные хеши, готовые таблицы подбора не работают.',
+ cam:[5.5,1,-2,16,0.35,1.0]},
+{id:9,g:'nginx',pr:'ПР №15 · шаги 1–3, 5',prc:'ПР15',title:"Nginx — вахтёр",sub:"Сайт спрятан за посредником",
+ subs:[["Ставим Nginx", "Открываем порты 80 и 443"], ["Запускаем сайт", "Только внутри сервера"], ["Объясняем вахтёру", "proxy_pass"], ["Гость идёт на сайт", "Через вахтёра"], ["К сайту в обход нельзя", "Порт 8080 закрыт"]],
+ intro:"Гости приходят не к самому сайту, а к вахтёру Nginx. Он берёт запрос, относит сайту и приносит ответ. Сам сайт спрятан внутри сервера.",
+ desc:'Снаружи виден только Nginx на портах 80 и 443. Он принимает запрос клиента, пересылает его приложению, которое слушает только localhost:8080, и возвращает ответ. Приложение напрямую из сети недоступно, а заголовки Host и X-Real-IP сохраняют сведения о клиенте.',
+ rows:[['Практика','ПР №15, шаги 1–3, 5'],['Порт','80/tcp'],['Прокси','http://127.0.0.1:8080'],['Заголовки','Host, X-Real-IP'],['UFW','Nginx Full (80 и 443)'],['Проверка','nginx -t']],
+ cmd:'sudo apt install nginx -y\nsudo ufw allow \'Nginx Full\'\nsudo nano /etc/nginx/sites-available/app\n  server {\n    listen 80;\n    location / {\n      proxy_pass http://127.0.0.1:8080;\n      proxy_set_header Host $host;\n      proxy_set_header X-Real-IP $remote_addr;\n    }\n  }\nsudo ln -s /etc/nginx/sites-available/app /etc/nginx/sites-enabled/\nsudo nginx -t && sudo systemctl reload nginx',
+ risk:'Запустили приложение на 0.0.0.0 вместо 127.0.0.1: оно станет доступно в обход Nginx.',
+ q:'Что такое reverse proxy и зачем он нужен?',a:'Посредник перед приложением: единая точка входа, TLS в одном месте, скрытые внутренние сервисы, возможность менять бэкенд и балансировать нагрузку без изменений для клиента.',
+ cam:[2,1,0.5,19,0.35,1.0]},
+{id:10,g:'nginx',pr:'ПР №15 · шаг 4',prc:'ПР15',title:"Шифрование HTTPS",sub:"Замочек в браузере",
+ subs:[["Паспорт сайта", "Сертификат"], ["Включаем шифрование", "Порт 443"], ["Отправляем на https", "Код 301"], ["Договариваемся о секрете", "TLS-рукопожатие"], ["Шифрованный обмен", "Снаружи шифр, внутри текст"]],
+ intro:"Делаем так, чтобы по дороге никто не прочитал данные. Включаем HTTPS, это тот самый замочек в браузере.",
+ desc:'Самоподписанный сертификат включает HTTPS на порту 443, а запрос на порт 80 получает ответ 301 и уходит на https. В TLS-рукопожатии клиент и Nginx согласуют ключи, дальше данные идут зашифрованными. Nginx расшифровывает их и передаёт приложению по localhost.',
+ rows:[['Практика','ПР №15, шаг 4'],['Порты','80, затем 301 на 443'],['Протокол','TLS 1.3 поверх TCP'],['Сертификат','самоподписанный, 365 дней'],['Даёт','шифрование и подлинность'],['В проде','Let\'s Encrypt (нужен домен)']],
+ cmd:'sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \\\n  -keyout /etc/ssl/private/app.key -out /etc/ssl/certs/app.crt\nserver { listen 443 ssl; ssl_certificate /etc/ssl/certs/app.crt; ... }\nserver { listen 80; return 301 https://$host$request_uri; }\nsudo nginx -t && sudo systemctl reload nginx',
+ risk:'Браузер предупреждает о самоподписанном сертификате. Для учебного стенда это нормально, в проде берут Let\'s Encrypt.',
+ q:'Чем порт 80 отличается от 443 и что даёт TLS-сертификат?',a:'80 это HTTP открытым текстом, 443 это HTTPS внутри TLS. Сертификат даёт шифрование трафика и подтверждение подлинности сервера.',
+ cam:[2,1,0.5,19,-0.1,1.0]},
+{id:11,g:'end',pr:'ПР №15 · шаг 6',prc:'ИТОГ',title:"Итог",sub:"Что мы получили",
+ subs:[["Открываем сайт", "curl по https"], ["Смотрим файрвол", "Открыты 3 двери"], ["Смотрим порты", "Кто что слушает"], ["Безопасность", "13 защит"], ["Гибкость", "Что легко менять"]],
+ intro:"Смотрим, что получилось. Снаружи открыты только 3 двери (SSH и сайт), всё остальное закрыто, а данные зашифрованы.",
+ desc:'Финальные команды ПР №15 подтверждают картину: снаружи открыты только SSH и веб-порты, приложение и база спрятаны на localhost, трафик зашифрован, а доступ ограничен ролями и правами. Клиент Windows и сервер Ubuntu связаны двумя входами: SSH по ключу для администратора и HTTPS для пользователей.',
+ rows:[['Практика','ПР №15, шаг 6'],['Открыто','22, 80, 443'],['Только localhost','8080 (приложение), 5432 (база)'],['Трафик','SSH и HTTPS зашифрованы'],['Вход админа','только по ключу'],['Безопасность','__SCORE__']],
+ cmd:'curl -k https://192.168.56.101\nsudo ufw status verbose\nsudo nginx -t\nss -tulpn',
+ risk:'Самоподписанный сертификат подходит только для стенда. Для публичного сайта нужен домен и сертификат Let\'s Encrypt.',
+ q:'Почему приложение должно слушать 127.0.0.1, а не 0.0.0.0?',a:'Тогда оно доступно только изнутри машины. Снаружи единственная дверь это Nginx с TLS и правилами UFW.',
+ cam:[0,0.5,-2.5,31,0.4,0.98]}
+];
+
+var EVENTS=[];
+function E(s,sub,t,src,dst,p,info,size,a,b,path,o){o=o||{};EVENTS.push({s:s,sub:sub,t:t,src:src,dst:dst,p:p,info:info,size:size,a:a,b:b,path:path?path.split(','):[],deny:!!o.deny,enc:!!o.enc,set:o.set?o.set.split(','):[],term:o.term||[],act:o.act||null,k:o.k||null})}
+var W2S='win,sw,g22,ssh',S2W='ssh,g22,sw,win',W2N80='win,sw,g80,nginx',N2W80='nginx,g80,sw,win',W2N443='win,sw,g443,nginx',N2W443='nginx,g443,sw,win',A2S='atk,sw,g22,ssh';
+
+/* ЭТАП 1 */
+E(1,1,'0.000','VirtualBox','ubuntu-lab','ACT','Создана ВМ ubuntu-lab: Ubuntu 64-bit, 2048 МБ ОЗУ, 2 CPU, диск VDI 25 ГБ','—','win','ssh','',{act:'vm',set:'vm',term:['O|VirtualBox: машина ubuntu-lab создана (2048 МБ, 2 CPU, диск 25 ГБ)']});
+E(1,2,'0.420','Windows-хост','ubuntu-lab','ACT','Адаптер 1: NAT (интернет для apt). Адаптер 2: Host-only 192.168.56.0/24','—','win','ssh','',{act:'sw',set:'nets,hostonly',term:['O|Адаптер 1 = NAT, Адаптер 2 = Host-only (192.168.56.0/24)']});
+E(1,3,'0.960','Установщик','ubuntu-lab','ACT','Установлен Ubuntu Server 24.04, отмечено «Install OpenSSH server», пользователь admin1','—','ssh','ssh','',{act:'vm',set:'sshd_inst',term:['S|ip a','O|enp0s3: 10.0.2.15/24 (NAT)','O|enp0s8: 192.168.56.101/24 (Host-only)']});
+E(1,3,'1.500','192.168.56.100',SV,'DHCP','DHCPACK: адрес 192.168.56.101 выдан на Host-only адаптер',342,'win','ssh','sw,hub',{});
+E(1,4,'2.100',NAT,'archive.ubuntu.com','TCP','52210 → 443 [SYN] apt обращается в интернет через NAT',74,'ssh','net','hub,net',{term:['S|sudo apt update','O|Hit:1 http://archive.ubuntu.com/ubuntu noble InRelease']});
+E(1,4,'2.480','archive.ubuntu.com',NAT,'TLS','Application Data: списки пакетов, apt update и apt upgrade -y','4.1 KB','net','ssh','net,hub',{enc:true,term:['O|Reading package lists... Done']});
+/* ЭТАП 2 */
+E(2,1,'0.000',CL,SV,'TCP','50122 → 22 [SYN] Seq=0',66,'win','ssh',W2S,{term:['C|ssh admin1@192.168.56.101']});
+E(2,1,'0.012',SV,CL,'TCP','22 → 50122 [SYN, ACK] Seq=0 Ack=1',66,'ssh','win',S2W,{});
+E(2,1,'0.024',CL,SV,'TCP','50122 → 22 [ACK] Seq=1 Ack=1',60,'win','ssh',W2S,{});
+E(2,2,'0.041',CL,SV,'SSH','Client: SSH-2.0-OpenSSH_for_Windows_9.5. Key Exchange Init (curve25519-sha256)',1472,'win','ssh',W2S,{});
+E(2,2,'0.058',SV,CL,'SSH','Server: SSH-2.0-OpenSSH_9.6p1 Ubuntu. KEX Reply и ключ сервера ssh-ed25519',1288,'ssh','win',S2W,{});
+E(2,3,'0.090',CL,SV,'SSH','New Keys: дальше канал шифруется (chacha20-poly1305)',148,'win','ssh',W2S,{enc:true,term:["O|The authenticity of host '192.168.56.101' can't be established.",'O|ED25519 key fingerprint is SHA256:Zk3b…Q8w','O|Are you sure you want to continue connecting (yes/no)? yes']});
+E(2,4,'0.130',CL,SV,'SSH','Encrypted: userauth password для admin1 (пароль внутри шифрованного канала)',96,'win','ssh',W2S,{enc:true,term:["O|admin1@192.168.56.101's password: ********"]});
+E(2,5,'0.168',SV,CL,'SSH','Encrypted: userauth success, открыт shell',112,'ssh','win',S2W,{enc:true,term:['G|Welcome to Ubuntu 24.04 LTS. admin1@ubuntu-lab:~$']});
+/* ЭТАП 3 */
+E(3,1,'0.000','Windows','—','ACT','ssh-keygen -t ed25519: приватный ключ остаётся на ПК, рядом создаётся id_ed25519.pub','—','win','win','',{act:'win',term:['C|ssh-keygen -t ed25519','O|Your identification has been saved in C:\\Users\\student\\.ssh\\id_ed25519','O|Your public key has been saved in …\\id_ed25519.pub']});
+E(3,2,'0.520',CL,SV,'SSH','ssh-copy-id: публичный ключ передан по шифрованному каналу (один раз, по паролю)',280,'win','ssh',W2S,{enc:true,term:['C|ssh-copy-id admin1@192.168.56.101','O|Number of key(s) added: 1']});
+E(3,3,'1.100','sshd','~/.ssh/authorized_keys','ACT','Ключ записан в authorized_keys (chmod 600, владелец admin1)','—','ssh','ssh','',{act:'ssh',term:['S|cat ~/.ssh/authorized_keys','O|ssh-ed25519 AAAAC3Nz…  student@PC']});
+E(3,4,'1.700',CL,SV,'SSH','publickey: клиент предлагает ключ ssh-ed25519 SHA256:Zk3b…',164,'win','ssh',W2S,{enc:true,term:['C|ssh admin1@192.168.56.101']});
+E(3,4,'2.050',SV,CL,'SSH','Ключ найден в authorized_keys, сервер шлёт случайный вызов (challenge)',132,'ssh','win',S2W,{enc:true});
+E(3,4,'2.400',CL,SV,'SSH','Клиент подписывает вызов приватным ключом. Пароль по сети не идёт',148,'win','ssh',W2S,{enc:true,set:'key'});
+E(3,5,'2.760',SV,CL,'SSH','userauth success (publickey): вход без запроса пароля',112,'ssh','win',S2W,{enc:true,term:['G|Вход выполнен без пароля: admin1@ubuntu-lab:~$']});
+/* ЭТАП 4 */
+E(4,1,'0.000','sshd','/etc/ssh/sshd_config','ACT','Открыт файл настроек /etc/ssh/sshd_config','—','ssh','ssh','',{act:'ssh',term:['S|sudo nano /etc/ssh/sshd_config']});
+E(4,2,'0.500','sshd','sshd_config','ACT','PermitRootLogin no: вход под root запрещён','—','ssh','ssh','',{act:'ssh',term:['O|PermitRootLogin no']});
+E(4,3,'1.000','sshd','sshd_config','ACT','PasswordAuthentication no, PubkeyAuthentication yes: только ключи','—','ssh','ssh','',{act:'ssh',term:['O|PasswordAuthentication no','O|PubkeyAuthentication yes']});
+E(4,4,'1.500','systemd','sshd','ACT','systemctl restart ssh. Текущую сессию не закрываем, проверяем в новом окне','—','ssh','ssh','',{act:'ssh',term:['S|sudo systemctl restart ssh']});
+E(4,5,'2.200',CL,SV,'SSH','ssh root@192.168.56.101: Permission denied (publickey)',112,'win','ssh',W2S,{deny:true,enc:true,set:'noroot',term:['C|ssh root@192.168.56.101','R|root@192.168.56.101: Permission denied (publickey).']});
+E(4,5,'2.900',CL,SV,'SSH','ssh admin1@… с паролем: Permission denied (publickey)',112,'win','ssh',W2S,{deny:true,enc:true,set:'nopass',term:['C|ssh -o PubkeyAuthentication=no admin1@192.168.56.101','R|admin1@192.168.56.101: Permission denied (publickey).']});
+E(4,5,'3.600',CL,SV,'SSH','ssh admin1@… по ключу: вход выполнен',112,'win','ssh',W2S,{enc:true,term:['C|ssh admin1@192.168.56.101','G|Вход по ключу работает.']});
+/* ЭТАП 5 */
+E(5,1,'0.000','ufw','—','ACT','ufw default deny incoming, ufw default allow outgoing','—','ufw','ufw','',{act:'wall',term:['S|sudo ufw default deny incoming','O|Default incoming policy changed to deny','S|sudo ufw default allow outgoing']});
+E(5,2,'0.500','ufw','—','ACT','ufw allow OpenSSH: правило 22/tcp ALLOW IN Anywhere (добавляем первым!)','—','ufw','ufw','',{act:'wall',term:['S|sudo ufw allow OpenSSH','O|Rule added']});
+E(5,3,'1.000','ufw','—','ACT','ufw enable: экран включён, SSH-сессия не оборвалась','—','ufw','ufw','',{act:'wall',set:'ufw',term:['S|sudo ufw enable','G|Firewall is active and enabled on system startup']});
+E(5,4,'1.500','ufw','—','ACT','ufw status verbose: Status active, 22/tcp ALLOW IN','—','ufw','ufw','',{act:'wall',term:['S|sudo ufw status verbose','O|Status: active','O|22/tcp (OpenSSH)    ALLOW IN    Anywhere']});
+E(5,5,'2.100',CL,SV,'TCP','50123 → 22 [SYN] разрешено правилом OpenSSH',66,'win','ssh',W2S,{});
+E(5,5,'2.700',CL,SV,'TCP','50124 → 23 [SYN] DROP: правила нет, пакет отброшен',66,'win','ufw','win,sw,wa',{deny:true});
+E(5,5,'3.300',CL,SV,'TCP','50125 → 5432 [SYN] DROP: порт базы снаружи закрыт',66,'win','ufw','win,sw,wb',{deny:true});
+/* ЭТАП 6 */
+E(6,1,'0.000','sshd','Linux','ACT','adduser cashier, groupadd finance, usermod -aG finance cashier','—','ssh','ssh','',{act:'ssh',term:['S|sudo adduser cashier','S|sudo groupadd finance','S|sudo usermod -aG finance cashier','S|id cashier','O|uid=1001(cashier) groups=1001(cashier),1002(finance)']});
+E(6,2,'0.600','Linux','/srv/salary.txt','ACT','chown root:finance и chmod 640: -rw-r----- root finance salary.txt','—','ssh','ssh','ssh,files',{act:'files',set:'inst_files',term:['S|sudo chown root:finance /srv/salary.txt','S|sudo chmod 640 /srv/salary.txt','S|ls -l /srv/salary.txt','O|-rw-r----- 1 root finance 33 Dec  7 10:02 /srv/salary.txt']});
+E(6,3,'1.300','cashier','/srv/salary.txt','LINUX','su - cashier, cat salary.txt: OK, группа finance читает файл',33,'ssh','ssh','ssh,files',{term:['S|su - cashier','S|cat /srv/salary.txt','G|секретные данные']});
+E(6,4,'2.000','root','finance','ACT','deluser cashier finance: кассир выведен из группы','—','ssh','ssh','',{act:'files',term:['S|sudo deluser cashier finance']});
+E(6,5,'2.700','cashier','/srv/salary.txt','LINUX','cat salary.txt: Permission denied. Права 640 не пускают чужих',0,'ssh','ssh','ssh,files',{deny:true,set:'chmod',term:['S|cat /srv/salary.txt','R|cat: /srv/salary.txt: Permission denied']});
+/* ЭТАП 7 */
+E(7,1,'0.000','apt','fail2ban','ACT','apt install fail2ban -y: служба установлена','—','f2b','f2b','',{act:'ssh',set:'atk',term:['S|sudo apt install fail2ban -y']});
+E(7,2,'0.500','fail2ban','jail.local','ACT','[sshd] enabled=true, maxretry=5, bantime=10m, findtime=10m. Служба перезапущена','—','f2b','f2b','',{act:'f2b',set:'f2b_on',term:['S|sudo nano /etc/fail2ban/jail.local','O|[sshd]  enabled = true  maxretry = 5  bantime = 10m  findtime = 10m','S|sudo systemctl restart fail2ban','S|sudo fail2ban-client status sshd','O|Currently banned: 0']});
+E(7,3,'1.100',AT,SV,'SSH','Failed password for admin1 (попытка 1 из 5)',96,'atk','ssh',A2S,{deny:true,enc:true,term:['O|sshd: Failed password for admin1 from 192.168.56.77 port 51001 ssh2']});
+E(7,3,'1.600',AT,SV,'SSH','Failed password for admin1 (попытка 3 из 5)',96,'atk','ssh',A2S,{deny:true,enc:true,term:['O|sshd: Failed password for admin1 from 192.168.56.77 port 51003 ssh2']});
+E(7,3,'2.100',AT,SV,'SSH','Failed password for admin1 (попытка 5 из 5): порог достигнут',96,'atk','ssh',A2S,{deny:true,enc:true,term:['O|sshd: Failed password for admin1 from 192.168.56.77 port 51005 ssh2']});
+E(7,4,'2.700','fail2ban','ufw / iptables','ACT','Ban 192.168.56.77 на 10 минут: добавлено блокирующее правило','—','f2b','f2b','',{act:'f2b',set:'f2b,ban',term:['G|fail2ban.actions [sshd] Ban 192.168.56.77','S|sudo fail2ban-client status sshd','O|Currently banned: 1   Banned IP list: 192.168.56.77']});
+E(7,4,'3.300',AT,SV,'TCP','51006 → 22 [SYN] DROP: адрес в бане, до sshd пакет не доходит',66,'atk','f2b','atk,sw,g22',{deny:true});
+E(7,5,'3.900','fail2ban','sshd','ACT','fail2ban-client set sshd unbanip 192.168.56.77: адрес разблокирован','—','f2b','f2b','',{act:'f2b',set:'unban',term:['S|sudo fail2ban-client set sshd unbanip 192.168.56.77','G|1']});
+/* ЭТАП 8 */
+E(8,1,'0.000','apt','postgresql','ACT','Установлен PostgreSQL. ss -tulpn: слушает 127.0.0.1:5432, только localhost','—','pg','pg','',{act:'pg',set:'inst_pg',term:['S|sudo apt install postgresql -y','S|ss -tulpn | grep 5432','O|tcp LISTEN 127.0.0.1:5432  users:(("postgres"))']});
+E(8,1,'0.700',CL,SV,'TCP','psql -h 192.168.56.101: порт 5432 снаружи недоступен, timeout',66,'win','ufw','win,sw,wb',{deny:true,set:'pglocal',term:['C|psql -h 192.168.56.101 -U cashier -d company','R|psql: error: connection timed out']});
+E(8,2,'1.300','postgres','company','ACT','CREATE DATABASE company; CREATE TABLE sales, salaries','—','pg','pg','',{act:'pg',term:['S|sudo -u postgres psql','O|CREATE DATABASE company;','O|CREATE TABLE sales (id serial PRIMARY KEY, item text, amount numeric);','O|CREATE TABLE salaries (id serial PRIMARY KEY, emp text, salary numeric);']});
+E(8,3,'1.900','postgres','roles','ACT','CREATE ROLE cashier, manager. GRANT SELECT, INSERT ON sales TO cashier. GRANT SELECT ON salaries TO manager','—','pg','pg','',{act:'pg',term:["O|CREATE ROLE cashier LOGIN PASSWORD '…';","O|GRANT SELECT, INSERT ON sales TO cashier;","O|GRANT SELECT ON salaries TO manager;"]});
+E(8,3,'2.500','cashier','company.sales','SQL','SELECT * FROM sales: 3 строки, доступ есть',186,'ssh','pg','ssh,pg',{term:['S|psql -U cashier -d company -h localhost','O|company=> SELECT * FROM sales;  (3 rows)']});
+E(8,3,'3.100','cashier','company.salaries','SQL','SELECT * FROM salaries: ERROR permission denied for table salaries',120,'ssh','pg','ssh,pg',{deny:true,set:'rbac',term:['O|company=> SELECT * FROM salaries;','R|ERROR:  permission denied for table salaries']});
+E(8,4,'3.700','pg_hba.conf','—','ACT','Метод аутентификации scram-sha-256 вместо trust: без пароля не пускает','—','pg','pg','',{act:'pg',term:['S|sudo nano /etc/postgresql/16/main/pg_hba.conf','O|host  all  all  127.0.0.1/32  scram-sha-256','S|sudo systemctl restart postgresql']});
+E(8,5,'4.300','pg_authid','—','ACT','rolpassword = SCRAM-SHA-256$4096:… Хеш с солью, а не пароль','—','pg','pg','',{act:'pg',set:'scram',term:['S|sudo -u postgres psql -c "SELECT rolname, rolpassword FROM pg_authid WHERE rolname IN (\'cashier\',\'manager\');"','O|cashier | SCRAM-SHA-256$4096:Hq3…$kF8…:Vw2…','O|manager | SCRAM-SHA-256$4096:Tn9…$aB1…:Rz7…']});
+/* ЭТАП 9 */
+E(9,1,'0.000','apt','nginx','ACT','Установлен Nginx. ufw allow «Nginx Full»: открыты порты 80 и 443','—','nginx','nginx','',{act:'nginx',set:'inst_nginx,ufw80',term:['S|sudo apt install nginx -y','S|sudo ufw allow \'Nginx Full\'','O|Rule added (80,443/tcp ALLOW IN Anywhere)']});
+E(9,2,'0.700','python3','127.0.0.1:8080','ACT','Приложение запущено: слушает только 127.0.0.1:8080, снаружи не видно','—','app','app','',{act:'app',set:'inst_app',term:['S|mkdir ~/app && echo "<h1>Моё приложение</h1>" > ~/app/index.html','S|cd ~/app && python3 -m http.server 8080 --bind 127.0.0.1','O|Serving HTTP on 127.0.0.1 port 8080']});
+E(9,3,'1.400','nginx','sites-available/app','ACT','listen 80; proxy_pass http://127.0.0.1:8080; nginx -t OK; reload','—','nginx','nginx','',{act:'nginx',term:['S|sudo nano /etc/nginx/sites-available/app','O|proxy_pass http://127.0.0.1:8080;','S|sudo nginx -t','G|nginx: configuration file /etc/nginx/nginx.conf test is successful','S|sudo systemctl reload nginx']});
+E(9,4,'2.100',CL,SV,'TCP','52344 → 80 [SYN] Seq=0',66,'win','nginx',W2N80,{term:['C|curl http://192.168.56.101']});
+E(9,4,'2.400',CL,SV,'HTTP','GET / HTTP/1.1, Host: 192.168.56.101',484,'win','nginx',W2N80,{});
+E(9,4,'2.800','nginx','127.0.0.1','HTTP','GET / (proxy_pass), X-Real-IP: 192.168.56.1',512,'nginx','app','nginx,app',{});
+E(9,4,'3.200','127.0.0.1','nginx','HTTP','HTTP/1.1 200 OK: <h1>Моё приложение</h1>','1.1 KB','app','nginx','app,nginx',{});
+E(9,4,'3.600',SV,CL,'HTTP','HTTP/1.1 200 OK: ответ клиенту через прокси','1.2 KB','nginx','win',N2W80,{term:['G|<h1>Моё приложение</h1>']});
+E(9,5,'4.300',CL,SV,'TCP','52350 → 8080 [SYN] DROP: приложение снаружи недоступно',66,'win','ufw','win,sw,wd',{deny:true,set:'proxy',term:['C|curl http://192.168.56.101:8080','R|curl: (28) Failed to connect: Connection timed out']});
+/* ЭТАП 10 */
+E(10,1,'0.000','openssl','/etc/ssl','ACT','openssl req -x509 -nodes -days 365 -newkey rsa:2048: созданы app.crt и app.key','—','nginx','nginx','',{act:'nginx',term:['S|sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout /etc/ssl/private/app.key -out /etc/ssl/certs/app.crt','O|Generating a RSA private key ... writing new private key']});
+E(10,2,'0.600','nginx','sites-available/app','ACT','listen 443 ssl; ssl_certificate app.crt; server на 80 возвращает 301 на https','—','nginx','nginx','',{act:'nginx',term:['O|server { listen 443 ssl; ssl_certificate /etc/ssl/certs/app.crt; ... }','O|server { listen 80; return 301 https://$host$request_uri; }','S|sudo nginx -t && sudo systemctl reload nginx']});
+E(10,3,'1.300',CL,SV,'HTTP','GET http://192.168.56.101/ в открытом виде, без шифрования',420,'win','nginx',W2N80,{term:['C|curl -i http://192.168.56.101']});
+E(10,3,'1.700',SV,CL,'HTTP','301 Moved Permanently, Location: https://192.168.56.101/',210,'nginx','win',N2W80,{set:'redirect',term:['O|HTTP/1.1 301 Moved Permanently','O|Location: https://192.168.56.101/']});
+E(10,4,'2.300',CL,SV,'TCP','52360 → 443 [SYN] Seq=0',66,'win','nginx',W2N443,{});
+E(10,4,'2.600',CL,SV,'TLS','TLSv1.3 ClientHello: SNI, список шифров, key_share',517,'win','nginx',W2N443,{});
+E(10,4,'2.900',SV,CL,'TLS','ServerHello, Certificate (самоподписанный), Finished','2.3 KB','nginx','win',N2W443,{});
+E(10,4,'3.300',CL,SV,'TLS','Finished: общий сеансовый ключ готов, шифруем дальше',74,'win','nginx',W2N443,{set:'tls',enc:true,term:['O|SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384','O|Предупреждение о самоподписанном сертификате: для стенда это нормально']});
+E(10,5,'3.800',CL,SV,'TLS','Application Data (зашифровано): GET /',512,'win','nginx',W2N443,{enc:true,term:['C|curl -k https://192.168.56.101']});
+E(10,5,'4.200','nginx','127.0.0.1','HTTP','Nginx расшифровал запрос, GET / уходит приложению по localhost',420,'nginx','app','nginx,app',{});
+E(10,5,'4.600',SV,CL,'TLS','Application Data (зашифровано): 200 OK','1.3 KB','nginx','win',N2W443,{enc:true,term:['G|<h1>Моё приложение</h1>']});
+/* ЭТАП 11 */
+E(11,1,'0.000',CL,SV,'TLS','curl -k https://192.168.56.101: 200 OK, ответ получен через Nginx','1.3 KB','win','nginx',W2N443,{enc:true,term:['C|curl -k https://192.168.56.101','G|<h1>Моё приложение</h1>']});
+E(11,2,'0.700','ufw','—','ACT','ufw status verbose: открыты только 22/tcp (OpenSSH) и Nginx Full (80, 443)','—','ufw','ufw','',{act:'wall',term:['S|sudo ufw status verbose','O|22/tcp (OpenSSH)    ALLOW IN  Anywhere','O|Nginx Full           ALLOW IN  Anywhere']});
+E(11,3,'1.400','ss','—','ACT','ss -tulpn: наружу слушают 22, 80, 443. 8080 и 5432 только на 127.0.0.1','—','ssh','ssh','',{act:'vm',term:['S|ss -tulpn','O|0.0.0.0:22     sshd','O|0.0.0.0:80     nginx','O|0.0.0.0:443    nginx','O|127.0.0.1:8080 python3','O|127.0.0.1:5432 postgres']});
+E(11,4,'2.100','итог','—','ACT','Безопасность: включены все 13 защит','—','ssh','ssh','',{act:'vm',term:['G|Итог: 13 из 13 защит включены']});
+E(11,5,'2.800','итог','—','ACT','Гибкость: прокси, роли, ключи и правила меняются без пересборки стенда','—','nginx','nginx','',{act:'nginx'});
+
+
+/* Команда, которую вводит студент, и объяснение простыми словами. Порядок совпадает с событиями этапа.
+   Префиксы строк: C| Windows PowerShell, S| сервер Ubuntu, Q| psql, E| строка в файле настроек, T| что ввести, G| действие в окне */
+var EX={
+1:[
+ ['G|VirtualBox: Создать → имя ubuntu-lab, Linux / Ubuntu (64-bit), 2048 МБ ОЗУ, 2 CPU, диск VDI 25 ГБ','Мы создаём «компьютер внутри компьютера». Это и будет наш сервер: ему выдаём память, процессор и диск. Пока он пустой, ничего не установлено.'],
+ ['G|Настройки ВМ → Сеть: Адаптер 1 = NAT, Адаптер 2 = Виртуальный адаптер хоста (Host-only)','Серверу даём две «розетки». NAT нужен, чтобы сервер сам ходил в интернет за обновлениями. Host-only это закрытая сеть только между вашим ПК и сервером, из неё сервер снаружи не виден.'],
+ ['G|Запустить ВМ с ISO, поставить Ubuntu Server, отметить «Install OpenSSH server»\nS|ip a','Ставим систему. Галочка OpenSSH обязательна: без неё удалённо не войти. Команда ip a показывает адреса сервера, их нужно записать, например 192.168.56.101.'],
+ ['','Служба VirtualBox выдаёт серверу адрес в закрытой сети. Это как почтовый адрес: теперь Windows знает, куда обращаться.'],
+ ['S|sudo apt update','Сервер через NAT заходит в интернет и спрашивает: «какие обновления у вас есть?». Эта команда только обновляет список, сами программы пока не меняются.'],
+ ['S|sudo apt upgrade -y','Приходит список, и команда скачивает и ставит обновления. Так закрываются уже известные дыры в программах.']
+],
+2:[
+ ['C|ssh admin1@192.168.56.101','Вы говорите: «хочу зайти на сервер как admin1». Компьютер стучится в порт 22, это дверь для SSH. Первый пакет SYN значит «можно к вам?».'],
+ ['','Сервер отвечает SYN-ACK: «да, я слушаю».'],
+ ['','Клиент подтверждает ACK. Связь установлена. Эти три шага называют «тройное рукопожатие» TCP.'],
+ ['','Стороны здороваются: называют версии SSH и список шифров, которые умеют. Здесь ещё ничего секретного нет.'],
+ ['','Сервер показывает свой ключ-«паспорт». Обе стороны с помощью математики получают общий секретный ключ, которого никто не слышал по сети.'],
+ ['T|yes','С этого пакета всё шифруется. Клиент спрашивает: «этот отпечаток действительно вашего сервера?». Вы отвечаете yes, и отпечаток запоминается: так защищаются от подмены сервера.'],
+ ['T|(ввести пароль admin1)','Пароль идёт уже внутри шифрованного канала, подслушать его нельзя. Но подобрать его перебором можно, поэтому дальше переходим на ключи.'],
+ ['','Пароль верный, открывается командная строка сервера: admin1@ubuntu-lab:~$. Вы внутри.']
+],
+3:[
+ ['C|ssh-keygen -t ed25519\nT|Enter, Enter (путь по умолчанию)','Создаём пару ключей, как замок и ключ. Приватный (ключ) остаётся только на вашем ПК. Публичный (замок) можно показывать кому угодно.'],
+ ['C|ssh-copy-id admin1@192.168.56.101\nE|Если нет ssh-copy-id (Windows): type $env:USERPROFILE\\.ssh\\id_ed25519.pub | ssh admin1@192.168.56.101 "mkdir -p ~/.ssh && cat >> ~/.ssh/authorized_keys"','Один раз входим по паролю и «вешаем замок» на сервер: копируем туда публичный ключ.'],
+ ['S|cat ~/.ssh/authorized_keys','На сервере замок лежит в файле authorized_keys. Сервер будет пускать того, у кого есть подходящий ключ.'],
+ ['C|ssh admin1@192.168.56.101','Заходим снова. Клиент говорит: «у меня есть ключ с таким отпечатком».'],
+ ['','Сервер находит замок в authorized_keys и даёт задание: «подпиши это случайное число».'],
+ ['','Клиент подписывает число приватным ключом. Сам ключ по сети не уходит, только подпись.'],
+ ['','Сервер проверяет подпись и пускает без пароля. Пароля нет, значит и подбирать нечего.']
+],
+4:[
+ ['S|sudo nano /etc/ssh/sshd_config','Открываем файл настроек SSH-сервера в редакторе nano. sudo нужен, потому что файл системный.'],
+ ['E|PermitRootLogin no','Эта строка запрещает вход под root. Root это главный администратор, его имя знают все, поэтому взломщики пробуют его первым.'],
+ ['E|PasswordAuthentication no\nE|PubkeyAuthentication yes\nT|Ctrl+O, Enter, Ctrl+X (сохранить и выйти)','Запрещаем вход по паролю, остаются только ключи. Теперь без вашего приватного ключа на сервер не попасть.'],
+ ['S|sudo systemctl restart ssh','Перезапускаем SSH, чтобы настройки заработали. Старое окно НЕ закрываем: если ошиблись в файле, доступ не потеряется.'],
+ ['C|ssh root@192.168.56.101','Проверка в новом окне. Пробуем зайти как root и получаем Permission denied. Запрет работает.'],
+ ['C|ssh -o PubkeyAuthentication=no admin1@192.168.56.101','Пробуем зайти по паролю (ключ отключили специально). Снова отказ: пароль больше не принимается.'],
+ ['C|ssh admin1@192.168.56.101','Входим как обычно, по ключу. Всё работает, значит защита включена правильно.']
+],
+5:[
+ ['S|sudo ufw default deny incoming\nS|sudo ufw default allow outgoing','Правило «по умолчанию всё входящее запрещено, а исходящее можно». Это как закрыть все двери в доме.'],
+ ['S|sudo ufw allow OpenSSH','Открываем одну дверь: порт 22 для SSH. Делаем это ПЕРВЫМ, иначе экран отрежет вас самих.'],
+ ['S|sudo ufw enable','Включаем межсетевой экран. Перед сервером вырастает стена, а ваша SSH-сессия продолжает работать.'],
+ ['S|sudo ufw status verbose','Проверяем: в выводе Status: active и в списке только 22/tcp.'],
+ ['','Проверка: пакет на порт 22 проходит через ворота. Разрешено.'],
+ ['','Пакет на порт 23 (старый telnet) упирается в стену и отбрасывается: правила для него нет.'],
+ ['','Пакет на порт 5432 (база данных) тоже отброшен. Чужие порты снаружи просто не видны.']
+],
+6:[
+ ['S|sudo adduser cashier\nS|sudo groupadd finance\nS|sudo usermod -aG finance cashier\nS|id cashier','Создаём пользователя-кассира и группу finance и кладём кассира в группу. Группа это список людей с одинаковыми правами.'],
+ ['S|echo "секретные данные" | sudo tee /srv/salary.txt\nS|sudo chown root:finance /srv/salary.txt\nS|sudo chmod 640 /srv/salary.txt\nS|ls -l /srv/salary.txt','Файл с зарплатами принадлежит root и группе finance. Права 640 читаются так: владелец читает и пишет (6), группа только читает (4), остальным нельзя ничего (0).'],
+ ['S|su - cashier\nS|cat /srv/salary.txt','Кассир состоит в группе finance, поэтому файл открывается.'],
+ ['S|sudo deluser cashier finance','Убираем кассира из группы. Сам файл не менялся, у кассира просто пропало право на него.'],
+ ['S|cat /srv/salary.txt','Теперь Permission denied. Каждому даём только то, что нужно для работы. Это принцип минимальных привилегий.']
+],
+7:[
+ ['S|sudo apt install fail2ban -y','Ставим Fail2ban. Это «охранник»: он читает журнал входов и ловит тех, кто подбирает пароли.'],
+ ['S|sudo nano /etc/fail2ban/jail.local\nE|[sshd]\nE|enabled = true\nE|maxretry = 5\nE|bantime = 10m\nE|findtime = 10m\nS|sudo systemctl restart fail2ban','Правило для SSH: 5 ошибок за 10 минут, и бан на 10 минут. После перезапуска охранник начинает работать.'],
+ ['T|нарушитель вводит неверный пароль','Нарушитель пробует пароль, неудачно. Охранник записывает: попытка 1.'],
+ ['T|нарушитель вводит неверный пароль','Третья неудачная попытка.'],
+ ['T|нарушитель вводит неверный пароль','Пятая попытка. Порог достигнут, дальше будет бан.'],
+ ['S|sudo fail2ban-client status sshd','Fail2ban вносит адрес нарушителя в чёрный список. В статусе видно Banned IP list: 192.168.56.77.'],
+ ['','Нарушитель пробует снова, но пакет отбрасывается у ворот. До SSH он даже не доходит.'],
+ ['S|sudo fail2ban-client set sshd unbanip 192.168.56.77','Снимаем бан вручную. Это нужно, если заблокировали по ошибке себя или коллегу.']
+],
+8:[
+ ['S|sudo apt install postgresql -y\nS|ss -tulpn | grep 5432','Ставим базу данных. Команда ss показывает, что порт 5432 слушает только 127.0.0.1, то есть только сам сервер.'],
+ ['C|psql -h 192.168.56.101 -U cashier -d company','С Windows пробуем достучаться до базы напрямую: не получается, порт закрыт. Так и задумано.'],
+ ['S|sudo -u postgres psql\nQ|CREATE DATABASE company;\nQ|\\c company\nQ|CREATE TABLE sales (id serial PRIMARY KEY, item text, amount numeric);\nQ|CREATE TABLE salaries (id serial PRIMARY KEY, emp text, salary numeric);','Создаём базу company и две таблицы: sales (продажи) и salaries (зарплаты).'],
+ ['Q|CREATE ROLE cashier LOGIN PASSWORD \'...\';\nQ|CREATE ROLE manager LOGIN PASSWORD \'...\';\nQ|GRANT CONNECT ON DATABASE company TO cashier, manager;\nQ|GRANT SELECT, INSERT ON sales TO cashier;\nQ|GRANT SELECT ON salaries TO manager;','Роль это учётная запись внутри базы. Кассиру разрешаем читать и добавлять продажи. Менеджеру ещё и читать зарплаты. Больше никому.'],
+ ['S|psql -U cashier -d company -h localhost\nQ|SELECT * FROM sales;','Кассир заходит в базу и смотрит продажи. Работает: это ему разрешено.'],
+ ['Q|SELECT * FROM salaries;','Кассир просит зарплаты и получает permission denied. У его роли нет такого права.'],
+ ['S|sudo nano /etc/postgresql/16/main/pg_hba.conf\nE|метод для host-подключений: scram-sha-256\nS|sudo systemctl restart postgresql','В файле pg_hba.conf написано, как база проверяет входящих. Метод scram-sha-256 означает: пароль обязателен и проверяется безопасным способом. Метод trust пускал бы вообще без пароля.'],
+ ['S|sudo -u postgres psql -c "SELECT rolname, rolpassword FROM pg_authid WHERE rolname IN (\'cashier\',\'manager\');"','Смотрим, как база хранит пароли. Там не сам пароль, а строка SCRAM-SHA-256$… Это хеш с солью: по нему пароль не восстановить, даже если базу украдут.']
+],
+9:[
+ ['S|sudo apt install nginx -y\nS|sudo ufw allow \'Nginx Full\'','Ставим веб-сервер Nginx и открываем для него порты 80 (HTTP) и 443 (HTTPS).'],
+ ['S|mkdir ~/app && echo "<h1>Моё приложение</h1>" > ~/app/index.html\nS|cd ~/app && python3 -m http.server 8080 --bind 127.0.0.1','Запускаем простое приложение. Ключ --bind 127.0.0.1 важен: оно слушает только внутри сервера, снаружи его нет.'],
+ ['S|sudo nano /etc/nginx/sites-available/app\nE|listen 80;\nE|proxy_pass http://127.0.0.1:8080;\nS|sudo ln -s /etc/nginx/sites-available/app /etc/nginx/sites-enabled/\nS|sudo nginx -t\nS|sudo systemctl reload nginx','Пишем правило: «всё, что приходит на порт 80, передай приложению на порту 8080». nginx -t проверяет файл на ошибки, reload применяет без остановки.'],
+ ['C|curl http://192.168.56.101','Клиент стучится на порт 80 сервера: пакет SYN.'],
+ ['','Клиент просит главную страницу: GET /.'],
+ ['','Nginx сам идёт к приложению внутри сервера и просит страницу. Клиент приложения вообще не видит.'],
+ ['','Приложение отдаёт страницу Nginx-у.'],
+ ['','Nginx пересылает ответ клиенту. Пользователь видит «Моё приложение» и думает, что говорил с Nginx.'],
+ ['C|curl http://192.168.56.101:8080','Пытаемся достучаться до приложения в обход Nginx и получаем таймаут. Прокси спрятал приложение.']
+],
+10:[
+ ['S|sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout /etc/ssl/private/app.key -out /etc/ssl/certs/app.crt','Создаём «паспорт» сервера (сертификат) и его секретный ключ. Самоподписанный: паспорт выдали сами себе. Для учебного стенда этого достаточно.'],
+ ['E|server { listen 443 ssl; ssl_certificate /etc/ssl/certs/app.crt; ssl_certificate_key /etc/ssl/private/app.key; ... }\nE|server { listen 80; return 301 https://$host$request_uri; }\nS|sudo nginx -t\nS|sudo systemctl reload nginx','Добавляем порт 443 с сертификатом и правило: кто пришёл на 80, отправь на https.'],
+ ['C|curl -i http://192.168.56.101','Заходим по обычному http. Всё идёт открытым текстом, и любой в сети может подслушать.'],
+ ['','Nginx отвечает кодом 301: «мы переехали на https». Клиент идёт на порт 443.'],
+ ['','Новое соединение, теперь на порт 443.'],
+ ['','ClientHello: клиент рассказывает, какие шифры умеет, и отправляет свою часть для общего ключа.'],
+ ['','Сервер показывает сертификат (паспорт) и свою часть ключа. Браузер здесь предупредил бы о самоподписанном сертификате.'],
+ ['','Обе стороны получили общий сеансовый ключ. Дальше только шифрованные данные.'],
+ ['C|curl -k https://192.168.56.101','Запрос уходит зашифрованным (куб). Ключ -k говорит curl не ругаться на самоподписанный сертификат.'],
+ ['','Nginx расшифровывает запрос и передаёт приложению внутри сервера открытым текстом (шар). Здесь сеть закрыта, это безопасно.'],
+ ['','Ответ снова шифруется и уходит клиенту.']
+],
+11:[
+ ['C|curl -k https://192.168.56.101','Итоговая проверка: сайт открывается по https через Nginx.'],
+ ['S|sudo ufw status verbose','Межсетевой экран пропускает только 22 (SSH) и 80 с 443 (Nginx).'],
+ ['S|ss -tulpn','Какие порты слушает сервер: 22, 80, 443 принимают снаружи, а 8080 и 5432 только внутри (127.0.0.1).'],
+ ['','Все 13 защит включены: каждая закрывает свою угрозу.'],
+ ['','Гибкость: прокси, роли, ключи и правила меняются без пересборки стенда.']
+]};
+var WHY={
+"1": [
+"Создаём «компьютер внутри компьютера». Это будет наш сервер. Пока он пустой, как новая коробка без начинки.",
+"Даём серверу два «провода»: один в интернет (NAT), второй только к твоему ПК (Host-only). Закрытая сеть безопаснее.",
+"Ставим на сервер систему Linux. Галочка «OpenSSH» важна: без неё удалённо не зайти. Команда ip a показывает адрес сервера.",
+"Сервер получает свой адрес в сети, как номер квартиры. Теперь Windows знает, куда стучаться.",
+"Сервер заглядывает в интернет и спрашивает: «Что нового?». Сами программы пока не меняются.",
+"Сервер скачивает и ставит обновления. Так закрываются известные дырки."
+],
+"2": [
+"Ты говоришь: «хочу зайти на сервер как admin1». Компьютер стучится в дверь с номером 22. Это дверь для SSH.",
+"Сервер отвечает: «Да, я здесь, слушаю».",
+"Ты подтверждаешь: «Отлично, начинаем». Связь есть.",
+"Вы здороваетесь и договариваетесь, на каком «секретном языке» говорить. Пока это ещё открытый разговор.",
+"Сервер показывает свой «паспорт», и вы вдвоём придумываете общий секрет. Никто посторонний его не узнает.",
+"С этого момента разговор зашифрован. Компьютер спрашивает: «Это точно твой сервер?». Отвечаем yes, и он запоминает сервер.",
+"Вводишь пароль. Он летит по зашифрованной линии. Но пароль можно угадывать снова и снова, поэтому дальше сделаем лучше.",
+"Пароль подошёл, и ты внутри сервера. Теперь команды, которые ты печатаешь, выполняются на нём."
+],
+"3": [
+"Делаем пару файлов: замок и ключ. Ключ (приватный) остаётся у тебя на ПК и никому не отдаётся. Замок (публичный) можно показывать.",
+"Один раз заходим по паролю и вешаем «замок» на сервер: копируем туда публичный файл.",
+"На сервере замок лежит в списке authorized_keys. Сервер пускает тех, у кого подходит ключ.",
+"Заходим ещё раз. Теперь пароль не нужен: ты показываешь, что у тебя есть ключ.",
+"Сервер находит замок в списке и говорит: «Докажи, что ключ у тебя. Подпиши это число».",
+"Твой ПК подписывает число ключом. Сам ключ по сети не уходит, летит только подпись.",
+"Подпись подошла, и дверь открылась без пароля. Угадывать нечего, а значит и взломать сложнее."
+],
+"4": [
+"Открываем файл, где записаны правила входа на сервер. sudo значит «от имени администратора».",
+"Пишем: «root заходить нельзя». Root это главный администратор, его имя знают все, и взломщики пробуют его первым.",
+"Пишем: «по паролю нельзя, только по ключу». Сохраняем: Ctrl+O, потом Enter, потом Ctrl+X.",
+"Перезапускаем SSH, чтобы правила заработали. Старое окно не закрываем: если ошибся, ты всё равно сможешь зайти и исправить.",
+"Проверяем в новом окне. Пробуем зайти как root: Permission denied. Запрет работает.",
+"Пробуем зайти по паролю: снова отказ. Пароль больше не принимается.",
+"Заходим по ключу, всё работает. Значит, защита включена правильно."
+],
+"5": [
+"Правило: «никого не впускать», а выпускать можно всех. Как закрыть все двери в доме.",
+"Открываем одну дверь: SSH (порт 22). Делай это ПЕРВЫМ, иначе файрвол запрёт и тебя самого!",
+"Включаем файрвол. Перед сервером вырастает стена, а твоё окно с SSH продолжает работать.",
+"Смотрим список правил: статус active и разрешён только порт 22.",
+"Пакет идёт к двери 22 и проходит. Это разрешено.",
+"Пакет идёт к двери 23, но там нет разрешения. Файрвол его выбрасывает.",
+"То же с портом 5432 (база данных): снаружи туда не попасть. Чужие двери закрыты."
+],
+"6": [
+"Создаём кассира и группу finance (бухгалтерия). Кладём кассира в группу. Группа это список людей с одинаковыми правами.",
+"Файл с зарплатами. 640 это три цифры: владелец (6: читает и пишет), группа (4: только читает), остальные (0: ничего).",
+"Кассир сейчас в группе finance, поэтому файл открывается.",
+"Убираем кассира из группы. Файл тот же, но у кассира больше нет на него права.",
+"Теперь Permission denied: «доступ запрещён». Каждому даём только то, что нужно для работы."
+],
+"7": [
+"Ставим Fail2ban. Это охранник: он читает журнал входов и замечает тех, кто много раз ошибается.",
+"Записываем правило: 5 ошибок за 10 минут, и бан на 10 минут. Перезапускаем, чтобы охранник вышел на смену.",
+"Взломщик пробует пароль и ошибается. Охранник записывает: попытка 1.",
+"Третья ошибка.",
+"Пятая ошибка. Терпение охранника кончилось.",
+"Адрес взломщика попадает в чёрный список. Видно в строке Banned IP list.",
+"Взломщик пробует снова, но пакет выбрасывается у ворот. До двери SSH он даже не дошёл.",
+"Снимаем бан вручную. Это нужно, если случайно заблокировали себя или коллегу."
+],
+"8": [
+"Ставим базу данных. Команда ss показывает: слушает только 127.0.0.1, то есть только сам сервер. Снаружи базы нет.",
+"С Windows пробуем зайти в базу напрямую: не получается. Так и задумано.",
+"Создаём базу company и две таблицы: sales (продажи) и salaries (зарплаты).",
+"Роль это набор прав. Кассир: читать и добавлять продажи. Менеджер: ещё и читать зарплаты. Больше никому.",
+"Заходим как кассир и смотрим продажи. Работает, это ему можно.",
+"Кассир просит зарплаты и получает permission denied. У его роли нет такого права.",
+"В файле pg_hba.conf написано, как база проверяет входящих. scram-sha-256 значит «пароль обязателен и проверяется безопасно». Метод trust пускал бы без пароля.",
+"Смотрим, как хранится пароль: это не сам пароль, а длинная «каша» (хеш). По ней пароль не восстановить, даже если базу украдут."
+],
+"9": [
+"Ставим Nginx и открываем ему порты 80 и 443. Nginx будет «вахтёром» у входа.",
+"Запускаем наш сайт. Слова --bind 127.0.0.1 значат «слушай только внутри сервера». Снаружи сайта не видно.",
+"Объясняем вахтёру: «всё, что пришло на 80, неси сайту на 8080». nginx -t проверяет ошибки, reload включает правило.",
+"Твой ПК стучится на дверь 80.",
+"Просит главную страницу: GET /.",
+"Nginx сам идёт к сайту внутри сервера и просит страницу. Ты сайт не видишь, только вахтёра.",
+"Сайт отдаёт страницу вахтёру.",
+"Вахтёр приносит страницу тебе. Ты думаешь, что говорил с Nginx, а сайт спрятан.",
+"Пробуем зайти к сайту в обход вахтёра, на порт 8080. Не открывается. Прокси спрятал сайт."
+],
+"10": [
+"Создаём «паспорт» для сайта (сертификат) и ключ к нему. Самоподписанный: выдан самими себе. Для учёбы хватит.",
+"Добавляем вход на порт 443 с шифрованием и правило: «кто пришёл на 80, отправь на https».",
+"Заходим по обычному http. Всё летит открытым текстом: любой в сети может прочитать.",
+"Nginx отвечает «мы переехали на https». Твой ПК идёт на порт 443.",
+"Новое соединение, теперь на защищённый порт 443.",
+"ПК говорит, какие шифры умеет, и отправляет свою половину секрета.",
+"Сервер показывает паспорт и свою половину секрета. Браузер тут предупредил бы про самоподписанный паспорт.",
+"Две половинки склеились в общий секрет. Дальше всё шифруется.",
+"Запрос летит зашифрованным (кубик). Ключ -k говорит curl: «не ругайся на самодельный паспорт».",
+"Вахтёр расшифровывает и несёт сайту внутри сервера обычным текстом (шарик). Внутри сервера безопасно.",
+"Ответ снова шифруется и уходит к тебе."
+],
+"11": [
+"Проверяем: сайт открывается по https через Nginx.",
+"Файрвол пускает только SSH (22) и сайт (80, 443).",
+"Смотрим, какие двери открыты: 22, 80, 443 снаружи. 8080 и 5432 только внутри (127.0.0.1).",
+"Все 13 защит включены. Каждая закрывает свою опасность.",
+"Гибкость: правила, роли и ключи можно менять, не ломая всю систему."
+]
+};
+(function(){var c={};EVENTS.forEach(function(e){c[e.s]=c[e.s]||0;var i=c[e.s]++;e.cmd=(EX[e.s]||[])[i]?EX[e.s][i][0]:'';e.why=(WHY[e.s]||[])[i]||''});
+ for(var k in WHY){if(c[k]!==WHY[k].length||c[k]!==EX[k].length)console.error('Notes mismatch stage '+k+': events '+c[k]+', why '+WHY[k].length+', cmd '+EX[k].length)}})();
+function fmtCmd(c){if(!c)return '';var out='';c.split('\n').forEach(function(l){if(l.charAt(1)!=='|'){out+='<div>'+esc(l)+'</div>';return}var k=l.charAt(0),t=esc(l.slice(2));
+  var pre={C:'<span class="pc">PS C:\\&gt; </span>',S:'<span class="ps">$ </span>',Q:'<span class="pq">company=&gt; </span>',E:'<span class="pe">▸ </span>',T:'<span class="pt">ввод: </span>',G:'<span class="pt">действие: </span>'}[k]||'';out+='<div>'+pre+t+'</div>'});
+ return '<div class="cm">'+out+'</div>'}
+
+var N=EVENTS.length;
+var FIRST={},LAST={};
+EVENTS.forEach(function(e,i){if(FIRST[e.s]===undefined)FIRST[e.s]=i;LAST[e.s]=i});
+
+/* ====================== СОСТОЯНИЕ ====================== */
+var idx=0,curStage=1,playing=false,wait=0,speed=1,tokens=new Set(),vview='net',filter='all',bview='pk',termLines=[],sumOpen=false;
+var has=function(t){return tokens.has(t)};
+function score(){var n=0;SHIELDS.forEach(function(s){if(tokens.has(s.id))n++});return n}
+function fmtSize(v){return typeof v==='number'?(v>=1024?(v/1024).toFixed(1)+' KB':v+' B'):String(v)}
+function pcol(e){return e.deny?RED:(PCOL[e.k||e.p]||'#cbd5e1')}
+
+/* ====================== 3D ====================== */
+var pt='win',arrow=null,arrowGlow=null,T=window.THREE,GL=false,scene,cam,renderer,OBJ={},LBL=[],packets=[],bursts=[],view={t:null,th:.4,ph:.98,r:31},goal={t:null,th:.4,ph:.98,r:31},drag=null,glowT,crossT,monTex,monCtx,monCan,W=800,H=500;
+var POS={win:[-7.6,1.3,2],atk:[-7.9,1.0,-6],sw:[-5.2,0.9,0],g22:[-2.2,1.1,-3],g80:[-2.2,1.1,0.4],g443:[-2.2,1.1,2.8],wa:[-2.2,1.2,-1.3],wb:[-2.2,1.2,-5],wd:[-2.2,1.2,4.9],ssh:[1.2,1.1,-3],nginx:[4.2,1.1,1.2],app:[8.2,1.0,1.2],pg:[8.2,1.1,-3.4],files:[4.2,0.6,-3.4],hub:[2.5,0.6,-6.2],net:[2.5,1.8,-11],f2b:[1.2,2.2,-3],vm:[4.2,2,0]};
+var NODEOBJ={win:'win',atk:'atk',sw:'sw',g22:'wall',g80:'wall',g443:'wall',wa:'wall',wb:'wall',wd:'wall',ssh:'ssh',nginx:'nginx',app:'app',pg:'pg',files:'files',hub:'vm',net:'net'};
+var LANEOBJ={win:'win',atk:'atk',ufw:'wall',f2b:'f2b',ssh:'ssh',nginx:'nginx',app:'app',pg:'pg',net:'net'};
+var FOCUS={1:['win','sw','vm','net'],2:['win','sw','ssh','vm'],3:['win','ssh','vm'],4:['win','ssh','vm'],5:['win','wall','ssh','vm'],6:['ssh','files','vm'],7:['atk','ssh','f2b','wall','vm'],8:['ssh','pg','win','wall','local','vm'],9:['win','wall','nginx','app','local','vm'],10:['win','nginx','app','local','vm'],11:['win','atk','sw','vm','net','wall','ssh','f2b','nginx','app','pg','files','local']};
+
+function initScene(){
+  if(!T)return false;
+  try{renderer=new T.WebGLRenderer({canvas:$('gl'),antialias:true,alpha:true})}catch(err){return false}
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+  scene=new T.Scene();
+  cam=new T.PerspectiveCamera(35,1.6,0.1,200);
+  view.t=new T.Vector3(0,.5,-2.5);goal.t=new T.Vector3(0,.5,-2.5);
+  scene.add(new T.AmbientLight(0xffffff,.9));
+  var dl=new T.DirectionalLight(0xbcd0ff,.8);dl.position.set(-8,16,10);scene.add(dl);
+  var grid=new T.GridHelper(70,70,0x1b2c63,0x101c45);grid.position.y=-.21;grid.material.transparent=true;grid.material.opacity=.55;scene.add(grid);
+
+  var gc=document.createElement('canvas');gc.width=gc.height=64;var gx=gc.getContext('2d');var gg=gx.createRadialGradient(32,32,0,32,32,32);gg.addColorStop(0,'rgba(255,255,255,1)');gg.addColorStop(.3,'rgba(255,255,255,.35)');gg.addColorStop(1,'rgba(255,255,255,0)');gx.fillStyle=gg;gx.fillRect(0,0,64,64);glowT=new T.CanvasTexture(gc);
+  var cc=document.createElement('canvas');cc.width=cc.height=64;var cx=cc.getContext('2d');cx.strokeStyle='#ff4d4d';cx.lineWidth=9;cx.lineCap='round';cx.beginPath();cx.moveTo(14,14);cx.lineTo(50,50);cx.moveTo(50,14);cx.lineTo(14,50);cx.stroke();crossT=new T.CanvasTexture(cc);
+
+  function mk(w,h,d,o){o=o||{};var g=new T.Group();var geo=new T.BoxGeometry(w,h,d);
+    g.add(new T.Mesh(geo,new T.MeshLambertMaterial({color:o.fill!==undefined?o.fill:0x0c1a46,transparent:true,opacity:o.op!==undefined?o.op:.85})));
+    g.add(new T.LineSegments(new T.EdgesGeometry(geo),new T.LineBasicMaterial({color:o.line!==undefined?o.line:0x6f8fff,transparent:true,opacity:1})));return g}
+  function put(p,c,x,y,z){c.position.set(x,y,z);p.add(c);return c}
+  function basic(geo,col,o){var m=new T.Mesh(geo,new T.MeshBasicMaterial({color:col,transparent:true,opacity:o||1}));return m}
+  function reg(name,g,x,y,z){var o={name:name,g:g,lines:[],fills:[],em:1,emT:1,vis:.2,visT:.2,pulse:0,pc:new T.Color(1,1,1),sc:1};
+    g.traverse(function(n){if(!n.material||n.isSprite)return;var m=n.material;if(n.isLineSegments||n.isLine||n.isLineLoop)o.lines.push({m:m,c:m.color.clone(),o:m.opacity});else if(n.isMesh)o.fills.push({m:m,o:m.opacity})});
+    g.position.set(x,y,z);scene.add(g);OBJ[name]=o;return o}
+
+  /* Windows-клиент */
+  monCan=document.createElement('canvas');monCan.width=560;monCan.height=320;monCtx=monCan.getContext('2d');monTex=new T.CanvasTexture(monCan);
+  var win=new T.Group();put(win,mk(1.2,.08,1.4),-.1,.04,0);put(win,mk(.3,.9,.5),-.1,.5,0);put(win,mk(.14,1.8,3.0,{line:0x7aa2ff}),0,1.75,0);
+  var pl=new T.Mesh(new T.PlaneGeometry(2.8,1.6),new T.MeshBasicMaterial({map:monTex,transparent:true}));pl.rotation.y=Math.PI/2;put(win,pl,.08,1.75,0);put(win,mk(.9,.06,2.0),1.0,.03,0);
+  reg('win',win,-9,0,2).visT=1;
+  /* Нарушитель */
+  var atk=new T.Group();put(atk,mk(1.5,.08,1.8,{line:0xff6b6b,fill:0x2a0d18}),0,.04,0);var as=put(atk,mk(.08,1.1,1.8,{line:0xff6b6b,fill:0x2a0d18}),-.6,.62,0);as.rotation.z=.32;
+  var bx=new T.Group();[1,-1].forEach(function(s){var b=basic(new T.BoxGeometry(.14,1.4,.14),0xff3b3b);b.rotation.z=s*Math.PI/4;bx.add(b)});bx.position.set(0,2.0,0);bx.visible=false;atk.add(bx);atk.userData.ban=bx;
+  reg('atk',atk,-9,0,-6);
+  /* Host-only коммутатор */
+  var sw=new T.Group();put(sw,mk(2.0,.35,1.2,{line:0x38bdf8}),0,.18,0);for(var i=0;i<4;i++)put(sw,basic(new T.BoxGeometry(.12,.06,.12),0x22c55e),-.7+i*.45,.38,.35);
+  reg('sw',sw,-5.2,0,0);
+  /* Интернет (NAT) */
+  var net=new T.Group();[[0,0,0,1.1],[1.1,-.2,.2,.8],[-1.1,-.25,-.1,.75],[.2,.3,-.7,.7]].forEach(function(c){var m=new T.Mesh(new T.IcosahedronGeometry(c[3],1),new T.MeshBasicMaterial({color:0x6f8fff,wireframe:true,transparent:true,opacity:.7}));m.position.set(c[0],c[1],c[2]);net.add(m)});
+  reg('net',net,2.5,1.6,-11);
+  /* ВМ: платформа и клетка */
+  var vm=new T.Group();put(vm,mk(14.9,.2,13,{op:.45,fill:0x081433}),0,-.1,0);
+  var cage=new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(14.9,3.8,13)),new T.LineBasicMaterial({color:0x3f63d8,transparent:true,opacity:.35}));cage.position.y=1.9;vm.add(cage);
+  reg('vm',vm,4.25,0,0);
+  /* UFW-стена */
+  var wall=new T.Group();[[-5.0,3],[-1.3,2.4],[1.6,1.4],[4.9,3.2]].forEach(function(p){put(wall,mk(.14,2.6,p[1],{fill:0x3a1a0c,line:0xffa23a,op:.55}),0,1.3,p[0])});
+  var gates=new T.Group();[-3,.4,2.8].forEach(function(z){put(gates,mk(.2,2.3,1.0,{fill:0x052e16,line:0x22c55e,op:.25}),0,1.15,z)});wall.add(gates);
+  var plugs=new T.Group();[.4,2.8].forEach(function(z){put(plugs,mk(.1,2.4,.96,{fill:0x4a0d12,line:0xef4444,op:.6}),0,1.2,z)});wall.add(plugs);wall.userData.gates=gates;wall.userData.plugs=plugs;
+  reg('wall',wall,-2.2,0,0);OBJ.wall.sy=.04;
+  /* sshd */
+  var ssh=new T.Group();put(ssh,mk(1.4,1.6,1.4),0,.8,0);var kh=new T.Mesh(new T.CylinderGeometry(.16,.16,.1,16),new T.MeshBasicMaterial({color:0x38bdf8}));kh.rotation.z=Math.PI/2;put(ssh,kh,-.72,1.0,0);put(ssh,basic(new T.BoxGeometry(.1,.4,.1),0x38bdf8),-.72,.7,0);
+  var lk=new T.Group();var lb=new T.Mesh(new T.BoxGeometry(.5,.4,.3),new T.MeshBasicMaterial({color:0xfacc15}));lk.add(lb);var lt=new T.Mesh(new T.TorusGeometry(.2,.05,8,20,Math.PI),new T.MeshBasicMaterial({color:0xfacc15}));lt.position.y=.2;lk.add(lt);lk.position.set(0,2.0,0);ssh.add(lk);ssh.userData.lock=[lb.material,lt.material];
+  reg('ssh',ssh,1.2,0,-3);
+  /* Fail2ban */
+  var f2b=new T.Group();var ring=new T.Mesh(new T.TorusGeometry(1.45,.06,8,56),new T.MeshBasicMaterial({color:0xfb923c,transparent:true}));ring.rotation.x=Math.PI/2;f2b.add(ring);
+  for(var k=0;k<12;k++){var a=k/12*Math.PI*2;var sp=new T.Mesh(new T.ConeGeometry(.12,.4,6),new T.MeshBasicMaterial({color:0xfb923c,transparent:true}));sp.position.set(Math.cos(a)*1.45,0,Math.sin(a)*1.45);sp.rotation.z=-Math.cos(a)*Math.PI/2;sp.rotation.x=Math.sin(a)*Math.PI/2;f2b.add(sp)}
+  f2b.userData.mats=[];f2b.traverse(function(n){if(n.isMesh)f2b.userData.mats.push(n.material)});
+  reg('f2b',f2b,1.2,.9,-3);
+  /* файл salary.txt */
+  var fl=new T.Group();put(fl,mk(1.3,.14,1.6),0,.1,0);var fk=new T.Group();put(fk,basic(new T.BoxGeometry(.4,.3,.2),0x22c55e),0,0,0);var ft=new T.Mesh(new T.TorusGeometry(.14,.04,8,16,Math.PI),new T.MeshBasicMaterial({color:0x22c55e}));ft.position.y=.15;fk.add(ft);fk.position.set(0,.55,0);fk.visible=false;fl.add(fk);fl.userData.lock=fk;
+  reg('files',fl,4.2,0,-3.4);
+  /* PostgreSQL */
+  var pg=new T.Group();[.25,.75,1.25].forEach(function(y){var geo=new T.CylinderGeometry(.9,.9,.42,28);var gr=new T.Group();gr.add(new T.Mesh(geo,new T.MeshLambertMaterial({color:0x0c1a46,transparent:true,opacity:.85})));gr.add(new T.LineSegments(new T.EdgesGeometry(geo,20),new T.LineBasicMaterial({color:0x7aa2ff,transparent:true})));gr.position.y=y;pg.add(gr)});
+  reg('pg',pg,8.2,0,-3.4);
+  /* Nginx */
+  var ng=new T.Group();put(ng,mk(2.2,1.6,2.2,{line:0x34d399}),0,.8,0);put(ng,mk(1.2,.5,1.2,{line:0x34d399}),0,1.85,0);
+  [-.5,.5].forEach(function(z){var c=new T.Mesh(new T.CylinderGeometry(.12,.12,.6,12),new T.MeshBasicMaterial({color:0x34d399}));c.rotation.z=Math.PI/2;put(ng,c,-1.3,1.0,z)});
+  var nl=new T.Group();put(nl,basic(new T.BoxGeometry(.5,.4,.3),0xa78bfa),0,0,0);var nt=new T.Mesh(new T.TorusGeometry(.2,.05,8,20,Math.PI),new T.MeshBasicMaterial({color:0xa78bfa}));nt.position.y=.2;nl.add(nt);nl.position.set(0,2.5,0);nl.visible=false;ng.add(nl);ng.userData.lock=nl;
+  reg('nginx',ng,4.2,0,1.2);
+  /* приложение */
+  var ap=new T.Group();put(ap,mk(1.5,1.2,1.5),0,.6,0);put(ap,mk(1.1,.08,1.1,{line:0xfacc15,fill:0x2a2208}),0,1.25,0);
+  reg('app',ap,8.2,0,1.2);
+  /* зона localhost */
+  var pts=[new T.Vector3(6.3,.3,-5.6),new T.Vector3(10.3,.3,-5.6),new T.Vector3(10.3,.3,3.2),new T.Vector3(6.3,.3,3.2)];
+  var loc=new T.LineLoop(new T.BufferGeometry().setFromPoints(pts),new T.LineDashedMaterial({color:0x6f8fff,dashSize:.35,gapSize:.22,transparent:true,opacity:.8}));loc.computeLineDistances();var lg=new T.Group();lg.add(loc);reg('local',lg,0,0,0);
+  /* кабели */
+  function cable(a,b){var l=new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(a[0],.08,a[1]),new T.Vector3(b[0],.08,b[1])]),new T.LineDashedMaterial({color:0x3f63d8,dashSize:.3,gapSize:.2,transparent:true,opacity:.6}));l.computeLineDistances();return l}
+  var cg=new T.Group();cg.add(cable([-7.8,2],[-5.2,0]));cg.add(cable([-5.2,0],[-3.2,0]));reg('cab1',cg,0,0,0).visT=1;
+  var cg2=new T.Group();cg2.add(cable([-7.8,-6],[-5.2,0]));reg('cab2',cg2,0,0,0);
+  var cg3=new T.Group();cg3.add(cable([2.5,-6.5],[2.5,-9.6]));reg('cab3',cg3,0,0,0);
+
+  /* подписи */
+  var lab=$('labels');
+  function L(id,obj,x,y,z,o){o=o||{};var el=document.createElement('div');el.className='lb'+(o.cls?' '+o.cls:'');el.innerHTML='<b></b><i></i>';lab.appendChild(el);LBL.push({id:id,obj:obj,pos:new T.Vector3(x,y,z),below:!!o.below,cond:o.cond||null,el:el,b:el.firstChild,i:el.lastChild,tx:''})}
+  L('win','win',-9,3.5,2);L('atk','atk',-9,2.4,-6);L('sw','sw',-5.2,1.1,0);L('vm','vm',9.2,3.9,-6.5);L('ufw','wall',-2.2,3.0,-1.4);
+  L('net','net',2.5,3.6,-11);L('ssh','ssh',1.2,2.9,-3);L('f2b','f2b',1.2,0,-4.9,{below:true});L('files','files',4.2,1.4,-3.4);
+  L('pg','pg',8.2,2.4,-3.4);L('nginx','nginx',4.2,4.2,1.2);L('app','app',8.2,2.1,1.2);
+  [['22',-3],['80',.4],['443',2.8]].forEach(function(g){L('g'+g[0],'wall',-2.2,2.7,g[1],{cls:'gate',cond:function(){return has('ufw')&&(g[0]==='22'||has('ufw80'))}})});
+
+  arrow=new T.Mesh(new T.ConeGeometry(.5,1.1,4),new T.MeshBasicMaterial({color:0xfacc15}));arrow.rotation.x=Math.PI;scene.add(arrow);arrowGlow=sprite(0xfacc15,3,.55);
+  var bx2=$('stagebox');
+  function resize(){W=bx2.clientWidth;H=bx2.clientHeight;if(!W||!H)return;renderer.setSize(W,H,false);cam.aspect=W/H;cam.updateProjectionMatrix();focusStage(curStage,true)}
+  if(window.ResizeObserver)new ResizeObserver(resize).observe(bx2);else window.addEventListener('resize',resize);
+  /* управление камерой */
+  var cv=$('gl'),ptrs={},pd=0;
+  function sync(){goal.th=view.th;goal.ph=view.ph;goal.r=view.r;goal.t.copy(view.t)}
+  cv.addEventListener('pointerdown',function(e){cv.setPointerCapture(e.pointerId);ptrs[e.pointerId]={x:e.clientX,y:e.clientY};sync();pd=0});
+  cv.addEventListener('pointermove',function(e){var p=ptrs[e.pointerId];if(!p)return;var ids=Object.keys(ptrs);
+    if(ids.length===2){var o=ids.filter(function(i){return +i!==e.pointerId})[0];var q=ptrs[o];var d=Math.hypot(e.clientX-q.x,e.clientY-q.y);if(pd)view.r=Math.max(9,Math.min(46,view.r*pd/d));pd=d}
+    else{view.th-=(e.clientX-p.x)*.006;view.ph=Math.max(.35,Math.min(1.45,view.ph-(e.clientY-p.y)*.005))}
+    p.x=e.clientX;p.y=e.clientY;sync()});
+  function up(e){delete ptrs[e.pointerId];pd=0}
+  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+  cv.addEventListener('wheel',function(e){e.preventDefault();view.r=Math.max(9,Math.min(46,view.r*Math.exp(e.deltaY*.0012)));sync()},{passive:false});
+  resize();return true}
+
+function focusStage(s,quick){if(!GL)return;var c=STAGES[s-1].cam;var f=Math.max(1,1.6/Math.max(.5,W/H));goal.t.set(c[0],c[1]+1.0,c[2]);goal.r=c[3]*f;goal.th=c[4];goal.ph=c[5];if(quick){view.t.copy(goal.t);view.r=goal.r;view.th=goal.th;view.ph=goal.ph}}
+
+/* путь пакета */
+function mkPath(names){var pts=names.map(function(n){return new T.Vector3(POS[n][0],POS[n][1],POS[n][2])});var seg=[],tot=0;for(var i=1;i<pts.length;i++){var l=pts[i].distanceTo(pts[i-1]);seg.push(l);tot+=l}return{pts:pts,seg:seg,tot:tot}}
+function atPath(p,s,out){s=Math.max(0,Math.min(p.tot,s));var i=0;while(i<p.seg.length-1&&s>p.seg[i]){s-=p.seg[i];i++}var t=p.seg[i]?s/p.seg[i]:1;return out.copy(p.pts[i]).lerp(p.pts[i+1],t)}
+function sprite(col,sc,op,tex){var s=new T.Sprite(new T.SpriteMaterial({map:tex||glowT,color:col,transparent:true,blending:tex?T.NormalBlending:T.AdditiveBlending,depthWrite:false,opacity:op}));s.scale.set(sc,sc,1);scene.add(s);return s}
+function pulseObj(n,col){var o=OBJ[n];if(o){o.pulse=1;o.pc.set(col)}}
+function burst(pos,col,deny){var s=sprite(col,.6,.9);s.position.copy(pos);bursts.push({s:s,t:0,max:deny?1.0:.7,gr:deny?4:3});if(deny){var x=sprite(0xffffff,1.3,1,crossT);x.position.copy(pos);bursts.push({s:x,t:0,max:1.1,gr:.4,x:true})}}
+function launch(e){
+  if(!GL)return;
+  if(e.p==='ACT'||e.path.length<2){var on=e.act||LANEOBJ[e.a];pulseObj(on,0x8fb4ff);var o=OBJ[on];if(o){var p=new T.Vector3();o.g.getWorldPosition(p);p.y+=1.2;burst(p,0x5b8cff,false)}return}
+  var col=new T.Color(pcol(e));var path=mkPath(e.path);var enc=e.enc||e.p==='TLS';
+  var core=new T.Mesh(enc?new T.BoxGeometry(.3,.3,.3):new T.SphereGeometry(.2,14,14),new T.MeshBasicMaterial({color:col}));
+  var glow=sprite(col,1.7,.9);var trail=[];for(var k=0;k<6;k++)trail.push(sprite(col,.95-k*.13,.5-k*.07));
+  scene.add(core);packets.push({e:e,path:path,s:0,core:core,glow:glow,trail:trail,done:false,fade:1})}
+function dropPacket(p){scene.remove(p.core);scene.remove(p.glow);p.core.geometry.dispose();p.core.material.dispose();p.glow.material.dispose();p.trail.forEach(function(t){scene.remove(t);t.material.dispose()})}
+
+function updateScene(dt){
+  /* камера */
+  var k=1-Math.exp(-dt*3);view.t.lerp(goal.t,k);view.r+=(goal.r-view.r)*k;view.th+=(goal.th-view.th)*k;view.ph+=(goal.ph-view.ph)*k;
+  var s=Math.sin(view.ph);cam.position.set(view.t.x+view.r*s*Math.sin(view.th),view.t.y+view.r*Math.cos(view.ph),view.t.z+view.r*s*Math.cos(view.th));cam.lookAt(view.t);
+  /* объекты */
+  for(var n in OBJ){var o=OBJ[n];o.em+=(o.emT-o.em)*Math.min(1,dt*4);o.vis+=(o.visT-o.vis)*Math.min(1,dt*3);o.pulse=Math.max(0,o.pulse-dt*1.4);
+    var le=o.vis*(.3+.7*o.em),fe=o.vis*(.45+.55*o.em);
+    o.lines.forEach(function(l){l.m.color.copy(l.c).lerp(o.pc,o.pulse);l.m.opacity=Math.min(1,l.o*le)});
+    o.fills.forEach(function(f){f.m.opacity=Math.min(1,f.o*fe)});
+    if(n==='wall'){var sy=o.sy,cur=o.g.scale.y;o.g.scale.y=cur+(sy-cur)*Math.min(1,dt*4)}else o.g.scale.setScalar(1+.07*o.pulse)}
+  /* пакеты */
+  var v=new T.Vector3();
+  for(var i=packets.length-1;i>=0;i--){var p=packets[i];
+    if(!p.done){p.s+=13*speed*dt;atPath(p.path,p.s,v);p.core.position.copy(v);p.glow.position.copy(v);p.core.rotation.x+=dt*3;p.core.rotation.y+=dt*4;
+      for(var t=0;t<p.trail.length;t++){atPath(p.path,p.s-(t+1)*.42,v);p.trail[t].position.copy(v)}
+      if(p.s>=p.path.tot){p.done=true;var last=p.e.path[p.e.path.length-1];var on=NODEOBJ[last];var colr=p.e.deny?0xff4d4d:new T.Color(pcol(p.e));pulseObj(on,colr);atPath(p.path,p.path.tot,v);burst(v.clone(),colr,p.e.deny)}}
+    else{p.fade-=dt*3;p.core.material.opacity=p.fade;p.core.material.transparent=true;p.glow.material.opacity=Math.max(0,p.fade*.9);p.trail.forEach(function(t){t.material.opacity=0});p.core.scale.setScalar(Math.max(.01,p.fade));if(p.fade<=0){dropPacket(p);packets.splice(i,1)}}}
+  for(var j=bursts.length-1;j>=0;j--){var b=bursts[j];b.t+=dt;var q=b.t/b.max;if(q>=1){scene.remove(b.s);b.s.material.dispose();bursts.splice(j,1);continue}b.s.material.opacity=(b.x?1:.9)*(1-q);var sc=b.x?1.3+q*b.gr:.6+q*b.gr;b.s.scale.set(sc,sc,1)}
+  /* подписи */
+  var pv=new T.Vector3();
+  for(var m=0;m<LBL.length;m++){var L=LBL[m];var ob=OBJ[L.obj];var show=L.cond?(L.cond()&&ob.emT>.9):(ob&&ob.visT>.9&&ob.emT>.9);var op=show?(.4+.6*(ob?ob.em:1)):0;
+    if(L.op!==op){L.el.style.opacity=op.toFixed(2);L.op=op}
+    if(op<.02)continue;pv.copy(L.pos).project(cam);if(pv.z>1){L.el.style.opacity=0;L.op=-1;continue}
+    L.el.style.transform='translate('+((pv.x*.5+.5)*W).toFixed(1)+'px,'+((-pv.y*.5+.5)*H).toFixed(1)+'px) translate(-50%,'+(L.below?'8px':'-100%')+')'}
+  if(arrow){var po=OBJ[pt];if(po&&vview==='net'){var ay={win:4.9,atk:3.9,sw:2.6,vm:5.4,wall:4.4,net:5.0,ssh:4.4,f2b:3.4,files:2.8,pg:4.0,nginx:5.6,app:3.8}[pt]||4;var tt=performance.now()/1000;arrow.position.set(po.g.position.x,ay+Math.sin(tt*4)*.25,po.g.position.z);arrow.rotation.y+=dt*2;arrowGlow.position.copy(arrow.position);arrow.visible=arrowGlow.visible=true}else arrow.visible=arrowGlow.visible=false}
+  renderer.render(scene,cam)}
+
+/* состояние сцены из токенов */
+function syncScene(){
+  if(!GL)return;
+  var vt={vm:has('vm'),sw:has('nets'),net:has('nets'),cab2:has('atk'),cab3:has('nets'),ssh:has('sshd_inst'),wall:has('ufw'),f2b:has('f2b_on'),atk:has('atk'),files:has('inst_files'),pg:has('inst_pg'),nginx:has('inst_nginx'),app:has('inst_app'),local:has('inst_pg')||has('inst_app')};
+  for(var n in vt){if(OBJ[n])OBJ[n].visT=vt[n]?1:.2}
+  OBJ.wall.sy=has('ufw')?1:.04;OBJ.wall.visT=has('ufw')?1:.5;
+  var w=OBJ.wall.g;w.userData.gates.visible=has('ufw');w.userData.plugs.visible=has('ufw')&&!has('ufw80');
+  var lm=OBJ.ssh.g.userData.lock;var lc=has('nopass')?0x22c55e:(has('key')?0x38bdf8:0xfacc15);lm.forEach(function(m){m.color.setHex(lc)});
+  var banned=has('ban')&&!has('unban');OBJ.atk.g.userData.ban.visible=banned;
+  OBJ.f2b.g.userData.mats.forEach(function(m){m.color.setHex(banned?0xef4444:0xfb923c)});
+  OBJ.files.g.userData.lock.visible=has('chmod');OBJ.nginx.g.userData.lock.visible=has('tls');
+  var fs=FOCUS[curStage]||[];for(var k in OBJ)OBJ[k].emT=(k.indexOf('cab')===0||fs.indexOf(k)>=0)?1:.35}
+
+function labelTexts(){
+  var ban=has('ban')&&!has('unban');
+  var T2={
+   win:['Твой ПК (Windows)','клиент · 192.168.56.1'],
+   atk:['Взломщик',ban?'В БАНЕ · '+AT:'подбирает пароли · '+AT],
+   sw:['Закрытая сеть','Host-only 192.168.56.0/24'],
+   vm:['Сервер: Ubuntu в VirtualBox',SV+' · в интернет через NAT'],
+   ufw:['Файрвол UFW',has('ufw')?(has('ufw80')?'пускает: SSH и сайт (80, 443)':'пускает только SSH (22)'):'пока выключен'],
+   net:['Интернет','за обновлениями'],
+   ssh:['Дверь SSH (порт 22)',has('nopass')?'пускает только по ключу':(has('key')?'пароль или ключ':'пускает по паролю')],
+   f2b:['Fail2ban',ban?'взломщик в бане':'5 ошибок = бан на 10 мин'],
+   files:['Файл с зарплатами',has('chmod')?'читает только группа finance':'salary.txt'],
+   pg:['База данных PostgreSQL',has('scram')?'пароли хранятся хешами':(has('rbac')?'у каждой роли свои права':'доступна только изнутри')],
+   nginx:['Nginx — вахтёр',has('tls')?'принимает гостей по HTTPS':'принимает гостей, ходит к сайту'],
+   app:['Сайт (приложение)','спрятан внутри сервера'],
+   g22:['22',''],g80:['80',''],g443:['443','']};
+  LBL.forEach(function(L){var t=T2[L.id];if(!t)return;var k=t[0]+'|'+t[1];if(L.tx===k)return;L.tx=k;L.b.textContent=t[0];L.i.textContent=t[1];L.i.style.display=t[1]?'block':'none';L.el.classList.toggle('warn',L.id==='atk'&&ban);L.el.classList.toggle('ok',L.id==='ssh'&&has('nopass'))})}
+
+/* текстура монитора */
+function drawMon(){
+  if(!GL)return;var c=monCtx;c.fillStyle='#012456';c.fillRect(0,0,560,320);c.fillStyle='#1b2a4a';c.fillRect(0,0,560,24);c.fillStyle='#e5e7eb';c.font='13px monospace';c.fillText('Windows PowerShell',10,16);
+  var rows=termLines.filter(function(l){return l.k!=='H'}).slice(-12);var y=44;c.font='12px monospace';
+  rows.forEach(function(l){var pre=l.k==='C'?'PS C:\\> ':(l.k==='S'?'admin1@ubuntu-lab:~$ ':'');var col={C:'#fde68a',S:'#86efac',G:'#86efac',R:'#fca5a5',O:'#e5e7eb'}[l.k]||'#e5e7eb';c.fillStyle=col;var tx=(pre+l.t);if(tx.length>74)tx=tx.slice(0,73)+'…';c.fillText(tx,10,y);y+=22});
+  if(!rows.length){c.fillStyle='#e5e7eb';c.fillText('PS C:\\Users\\student> _',10,44)}
+  monTex.needsUpdate=true}
+
+/* ====================== ИНТЕРФЕЙС ====================== */
+function stageStatus(s){return idx>LAST[s]?'done':(s===curStage?'cur':'wait')}
+function curSub(){if(idx>0){var e=EVENTS[idx-1];if(e.s===curStage)return e.sub}return 0}
+function renderTabs(){
+  var defs=[['all','ВСЕ',11],['conn','ПОДКЛЮЧЕНИЕ',4],['prot','ЗАЩИТА',4],['nginx','NGINX',2]];
+  $('tabs').innerHTML=defs.map(function(d){return '<button type="button" class="tab'+(filter===d[0]?' on':'')+'" data-f="'+d[0]+'">'+d[1]+'<span class="n">'+d[2]+'</span></button>'}).join('')}
+function renderLeft(){
+  var h='',cs=curSub();
+  STAGES.forEach(function(st){
+    if(filter!=='all'&&st.g!==filter)return;var ss=stageStatus(st.id);
+    h+='<button type="button" class="st '+ss+'" data-s="'+st.id+'"><span class="dot"></span><span><b>'+esc(st.title)+'</b><small>'+esc(st.sub)+'</small></span><span class="ch">⌄</span></button>';
+    if(st.id===curStage){h+='<div class="subs">';st.subs.forEach(function(sb,i){var n=i+1;var done=idx>LAST[st.id]||n<cs;var cur=!done&&n===cs;h+='<button type="button" class="sub'+(done?' done':'')+(cur?' cur':'')+'" data-s="'+st.id+'" data-u="'+n+'"><i>'+(done?'✓':n)+'</i><span><b>'+esc(sb[0])+'</b><small>'+esc(sb[1])+'</small></span></button>'});h+='</div>'}
+  });$('list').innerHTML=h}
+function renderPr(){
+  var items=[['ПР12',1],['ПР13',6],['ПР14',8],['ПР15',9],['ИТОГ',11]];var cp=STAGES[curStage-1].prc;
+  $('prnav').innerHTML=items.map(function(it){return '<button type="button" class="chip'+(cp===it[0]?' on':'')+'" data-s="'+it[1]+'">'+it[0]+'</button>'}).join('')}
+function renderRight(){
+  var st=STAGES[curStage-1];
+  var rows=st.rows.map(function(r){var v=r[1]==='__SCORE__'?score()+' из '+SHIELDS.length+' защит':r[1];return '<tr><th>'+esc(r[0])+'</th><td>'+esc(v)+'</td></tr>'}).join('');
+  $('ov').innerHTML='<div class="ttl"><h2>'+esc(st.title)+'</h2><span class="badge" id="bdg"></span></div><p class="ssub">'+esc(st.sub)+'</p>'+
+   '<p class="intro">'+esc(st.intro)+'</p>'+
+   '<div class="cb stepsw"><h4>ПЛАН ЭТАПА: ШАГ ЗА ШАГОМ</h4><div id="stepsb"></div></div>'+
+   '<details class="more"><summary>Для конспекта и защиты: технические подробности</summary><p class="desc">'+esc(st.desc)+'</p><table class="kv">'+rows+'</table>'+
+   '<div class="cb"><h4>ВСЕ КОМАНДЫ ЭТАПА</h4><pre>'+esc(st.cmd)+'</pre></div><div class="cb r"><h4>ТИПИЧНАЯ ОШИБКА</h4><p>'+esc(st.risk)+'</p></div><div class="cb q"><h4>ВОПРОС НА ЗАЩИТЕ</h4><p>'+esc(st.q)+'<em>'+esc(st.a)+'</em></p></div></details>';
+  renderSteps()}
+function renderSteps(){
+  var el=$('stepsb');if(!el)return;var h='';
+  for(var i=FIRST[curStage];i<=LAST[curStage];i++){var e=EVENTS[i],k=i-FIRST[curStage]+1,cls=i===idx-1?' cur':(i<idx?' done':'');
+    h+='<button type="button" class="stp'+cls+'" data-i="'+i+'"><i>'+(i<idx-1||(i<idx&&idx>LAST[curStage])?'✓':k)+'</i><span>'+fmtCmd(e.cmd)+(e.why?'<small>'+esc(e.why)+'</small>':'')+'</span></button>'}
+  el.innerHTML=h;
+  var bd=$('bdg');if(bd){var done=idx>LAST[curStage],started=idx>FIRST[curStage];bd.textContent=done?'ВЫПОЛНЕН':(started?'ИДЁТ':'ЖДЁТ');bd.className='badge'+(done?'':(started?' go':' wait'))}}
+var copyText='';
+function renderCoach(){
+  var st=STAGES[curStage-1];var e=(idx>0&&EVENTS[idx-1].s===curStage)?EVENTS[idx-1]:null;var tot=LAST[curStage]-FIRST[curStage]+1;
+  $('cl').innerHTML='<small>ЭТАП '+curStage+' ИЗ '+STAGES.length+'</small><b>'+esc(st.title)+'</b><div class="pb"><u style="width:'+Math.round(idx/N*100)+'%"></u></div><small>пройдено '+idx+' из '+N+' шагов</small>';
+  var h='';copyText='';
+  if(e){h+='<small class="kick">ШАГ '+(idx-FIRST[curStage])+' ИЗ '+tot+'</small><p class="say">'+esc(e.why)+'</p>';
+    if(e.cmd){copyText=e.cmd.split('\n').filter(function(l){return /^[CSQ]\|/.test(l)}).map(function(l){return l.slice(2)}).join('\n');
+      h+='<small class="kick c2">ЧТО ВВОДИМ В ТЕРМИНАЛЕ'+(copyText?'<button type="button" class="cpy" id="cpy">КОПИРОВАТЬ</button>':'')+'</small>'+fmtCmd(e.cmd)}
+    else h+='<small class="kick c3">Вводить ничего не нужно: это происходит само</small>'}
+  else h+='<small class="kick">НАЧАЛО ЭТАПА «'+esc(st.title.toUpperCase())+'»</small><p class="say">'+esc(st.intro)+'</p><small class="kick c3">Нажми «Дальше», чтобы посмотреть первый шаг</small>';
+  $('cc').innerHTML=h;
+  $('bstep').textContent=idx>=N?'ИТОГ ›':(idx===0?'НАЧАТЬ ›':'ДАЛЬШЕ ›');$('bprev').disabled=idx===0}
+function renderTable(){
+  var rows=[];for(var i=FIRST[curStage];i<idx&&i<=LAST[curStage];i++)rows.push(i);
+  var el=$('v-pk');
+  if(!rows.length){el.innerHTML='<div class="empty">Пакеты этапа «'+esc(STAGES[curStage-1].title)+'» появятся здесь. Нажмите ПУСК, чтобы смотреть автоматически, или ШАГ, чтобы идти по одному действию.</div>';return}
+  var h='<table class="tbl"><thead><tr><th>№</th><th>ВРЕМЯ</th><th>ИСТОЧНИК</th><th>НАЗНАЧЕНИЕ</th><th>ПРОТОКОЛ</th><th>ИНФО</th><th>РАЗМЕР</th></tr></thead><tbody>';
+  rows.forEach(function(i,k){var e=EVENTS[i];var c=pcol(e);h+='<tr'+(i===idx-1&&lastNew?' class="new"':'')+'><td><span class="nb" style="background:'+c+'">'+(k+1)+'</span></td><td>'+e.t+'s</td><td>'+esc(e.src)+'</td><td>'+esc(e.dst)+'</td><td style="color:'+c+';font-weight:700">'+(e.deny?'ОТКАЗ':e.p)+'</td><td class="i"><div class="it">'+esc(e.info)+'</div>'+fmtCmd(e.cmd)+(e.why?'<div class="ex"><b>ПРОСТЫМИ СЛОВАМИ</b>'+esc(e.why)+'</div>':'')+'</td><td>'+fmtSize(e.size)+'</td></tr>'});
+  el.innerHTML=h+'</tbody></table>';el.scrollTop=el.scrollHeight}
+function renderTerm(){
+  var h='';termLines.forEach(function(l){
+    if(l.k==='H')h+='<span class="h">── ЭТАП '+l.t+' ──</span>';
+    else if(l.k==='C')h+='<span class="c">PS C:\\Users\\student&gt; </span><span class="o">'+esc(l.t)+'</span>\n';
+    else if(l.k==='S')h+='<span class="s">admin1@ubuntu-lab:~$ </span><span class="o">'+esc(l.t)+'</span>\n';
+    else h+='<span class="'+l.k.toLowerCase()+'">'+esc(l.t)+'</span>\n'});
+  $('term').innerHTML=h||'<span class="o">Терминал пуст. Команды из практических работ появятся по мере прохождения этапов.</span>';
+  var v=$('v-tm');v.scrollTop=v.scrollHeight}
+function renderShields(){
+  var h='<div class="sh">'+SHIELDS.map(function(s){var on=has(s.id);return '<div class="shi'+(on?' on':'')+'"><span class="k">'+(on?'✓':'')+'</span><span><b>'+esc(s.n)+' · '+s.pr+'</b><small>'+esc(s.t)+'</small></span></div>'}).join('')+'</div>';
+  $('v-sh').innerHTML=h}
+var SEQL=[['win','Windows'],['atk','Нарушитель'],['ufw','UFW'],['f2b','Fail2ban'],['ssh','sshd'],['nginx','Nginx'],['app','Приложение'],['pg','PostgreSQL'],['net','Интернет']];
+function renderSeq(){
+  var box=$('seqv');if(vview!=='seq')return;var w=Math.max(box.clientWidth,720),n=SEQL.length,sp=(w-60)/n,x0=40+sp/2;
+  var X={};SEQL.forEach(function(l,i){X[l[0]]=x0+i*sp});
+  var rows=[];for(var i=FIRST[curStage];i<idx&&i<=LAST[curStage];i++)rows.push(EVENTS[i]);
+  var rh=40,top=54,hh=Math.max(box.clientHeight,top+rows.length*rh+30);
+  var s='<svg width="'+w+'" height="'+hh+'" xmlns="http://www.w3.org/2000/svg" font-family="JetBrains Mono,monospace"><defs>';
+  var cols={};rows.forEach(function(e){cols[pcol(e)]=1});Object.keys(cols).forEach(function(c){s+='<marker id="m'+c.slice(1)+'" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="'+c+'"/></marker>'});s+='</defs>';
+  SEQL.forEach(function(l){var x=X[l[0]];s+='<rect x="'+(x-44)+'" y="8" width="88" height="26" fill="#0b1740" stroke="#1a2b63"/><text x="'+x+'" y="25" fill="#cfe0ff" font-size="11" font-weight="700" text-anchor="middle">'+l[1]+'</text><line x1="'+x+'" y1="34" x2="'+x+'" y2="'+hh+'" stroke="#24387a" stroke-dasharray="4 5"/>'});
+  rows.forEach(function(e,k){var y=top+16+k*rh,c=pcol(e),a=X[e.a],b=X[e.b];
+    s+='<circle cx="14" cy="'+(y-4)+'" r="10" fill="'+c+'"/><text x="14" y="'+y+'" fill="#fff" font-size="10" font-weight="700" text-anchor="middle">'+(k+1)+'</text>';
+    var t=e.info.length>74?e.info.slice(0,73)+'…':e.info;
+    if(a===b||e.p==='ACT'){var tw=Math.min(w-16,t.length*6.4+16);var bx=Math.max(8,Math.min(a-6,w-tw-8));s+='<rect x="'+bx+'" y="'+(y-18)+'" width="'+tw+'" height="26" fill="#0a1a44" stroke="'+c+'"/><text x="'+(bx+8)+'" y="'+(y-1)+'" fill="#e6edff" font-size="11">'+esc(t)+'</text>'}
+    else{var tx=Math.min(a,b)+8;s+='<text x="'+tx+'" y="'+(y-9)+'" fill="'+(e.deny?'#fca5a5':'#cfe0ff')+'" font-size="10.5">'+esc(t)+'</text><line x1="'+a+'" y1="'+y+'" x2="'+(e.deny?(a+(b-a)*.88):b)+'" y2="'+y+'" stroke="'+c+'" stroke-width="2"'+(e.deny?' stroke-dasharray="6 4"':'')+' marker-end="url(#m'+c.slice(1)+')"/>';
+      if(e.deny)s+='<text x="'+(a+(b-a)*.94)+'" y="'+(y+5)+'" fill="#ff4d4d" font-size="16" font-weight="700" text-anchor="middle">✕</text>'}});
+  box.innerHTML=s+'</svg>';box.scrollTop=box.scrollHeight}
+function renderMeter(){var sc=score();$('mscore').textContent=sc+'/'+SHIELDS.length;$('mbar').style.width=(sc/SHIELDS.length*100)+'%'}
+function renderSummary(){
+  var sc=score();var s=$('sum');if(!s)return;
+  s.innerHTML='<button class="sx" id="sumx" type="button" aria-label="Закрыть">✕</button><h3>ИТОГ СТЕНДА</h3>'+
+  '<div class="rel"><b>Клиент</b> Windows-ПК (192.168.56.1) ⇄ <b>Host-only 192.168.56.0/24</b> ⇄ <b>UFW</b> ⇄ <b>сервер Ubuntu</b> (ubuntu-lab, 192.168.56.101).<br>Два входа: <b>SSH :22</b> только по ключу для администратора и <b>HTTPS :443</b> через Nginx для пользователей. Приложение (:8080) и база (:5432) живут на 127.0.0.1 и снаружи не видны.</div>'+
+  '<div class="sg"><div><h4>БЕЗОПАСНОСТЬ</h4><div class="sc"><strong>'+sc+'/'+SHIELDS.length+'</strong><span>защит включено на стенде.<br>'+(sc===SHIELDS.length?'Все этапы ПР12–15 пройдены.':'Пройдите остальные этапы, чтобы включить их все.')+'</span></div><ul class="ml">'+
+  SHIELDS.map(function(x){var on=has(x.id);return '<li class="'+(on?'on':'')+'"><span class="k">'+(on?'✓':'')+'</span><span><b>'+esc(x.n)+'</b> · '+x.pr+'<small>'+esc(x.t)+'</small></span></li>'}).join('')+'</ul></div>'+
+  '<div><h4>ГИБКОСТЬ</h4><ul class="ml fx">'+FLEX.map(function(f,i){return '<li><span class="k">'+(i+1)+'</span><span><b>'+esc(f[0])+'</b><small>'+esc(f[1])+'</small></span></li>'}).join('')+'</ul></div></div>'}
+function openSum(o){sumOpen=o;$('sum').classList.toggle('open',o);if(o){renderSummary()}}
+
+var lastNew=false;
+function go(n,o){
+  o=o||{};n=Math.max(0,Math.min(N,n));var prev=curStage;idx=n;tokens=new Set();termLines=[];var ls=0;
+  for(var i=0;i<n;i++){var e=EVENTS[i];e.set.forEach(function(t){tokens.add(t)});if(e.s!==ls){termLines.push({k:'H',t:e.s+' · '+STAGES[e.s-1].title});ls=e.s}e.term.forEach(function(l){termLines.push({k:l.charAt(0),t:l.slice(2)})})}
+  curStage=o.stage||(n>0?EVENTS[n-1].s:1);lastNew=!!o.animate;
+  if(!o.animate){packets.forEach(dropPacket);packets=[]}
+  if(curStage!==prev||o.force)focusStage(curStage);
+  renderLeft();renderPr();if(curStage!==prev||o.force||!$('stepsb'))renderRight();else renderSteps();renderCoach();
+  pt=n>0?targetObj(EVENTS[n-1]):'win';
+  if(o.animate){var cu=document.querySelector('.stp.cur'),bx=$('ov');if(cu&&bx){var r=cu.getBoundingClientRect(),b=bx.getBoundingClientRect();if(r.top<b.top+70||r.bottom>b.bottom-30)bx.scrollTop+=r.top-b.top-90}}
+  renderTable();renderTerm();renderShields();renderMeter();renderSeq();syncScene();labelTexts();drawMon();if(sumOpen)renderSummary();
+  if(o.animate&&n>0)launch(EVENTS[n-1]);
+  if(n>0){var ev=EVENTS[n-1];var len=ev.path.length>1?mkPathLen(ev.path):0;wait=ev.p==='ACT'?1.5:Math.max(1.0,len/13+.45)}
+  else wait=.4}
+function targetObj(e){if(e.p==='ACT'||e.path.length<2)return e.act||LANEOBJ[e.a]||'win';return NODEOBJ[e.path[e.path.length-1]]||'win'}
+function mkPathLen(names){var t=0;for(var i=1;i<names.length;i++){var a=POS[names[i-1]],b=POS[names[i]];t+=Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])}return t}
+function step(){if(idx>=N){setPlay(false);return}$('bstep').classList.remove('pulse');go(idx+1,{animate:true});if(idx>=N){setPlay(false);setTimeout(function(){openSum(true)},1600)}}
+function setPlay(p){playing=p;var b=$('bplay');b.textContent=p?'❚❚ Пауза':'▶ Авто';if(p&&idx>=N)go(0,{force:true})}
+function toStage(s,u){go(FIRST[s],{stage:s,force:true});
+  if(u){for(var i=FIRST[s];i<=LAST[s];i++){if(EVENTS[i].sub>=u){go(i,{stage:s,force:true});break}}}
+  openSum(false);wait=.3}
+
+/* события интерфейса */
+document.addEventListener('click',function(ev){
+  var t=ev.target.closest?ev.target.closest('button'):null;if(!t)return;
+  if(t.classList.contains('tab')){filter=t.dataset.f;renderTabs();renderLeft();return}
+  if(t.classList.contains('sub')){toStage(+t.dataset.s,+t.dataset.u);return}
+  if(t.classList.contains('st')){var s=+t.dataset.s;if(s!==curStage||idx<=FIRST[s])toStage(s);return}
+  if(t.classList.contains('chip')){toStage(+t.dataset.s);return}
+  if(t.classList.contains('stp')){setPlay(false);go(+t.dataset.i+1,{animate:true});return}
+  if(t.id==='cpy'){try{navigator.clipboard.writeText(copyText).then(function(){t.textContent='СКОПИРОВАНО ✓'},function(){t.textContent='НЕ УДАЛОСЬ'})}catch(err){t.textContent='НЕ УДАЛОСЬ'}setTimeout(function(){if($('cpy'))$('cpy').textContent='КОПИРОВАТЬ'},1600);return}
+  if(t.id==='bdet'){setDet(!$('bottom').classList.contains('open'));return}
+  if(t.classList.contains('btab')){setDet(true);bview=t.dataset.v;[].forEach.call(document.querySelectorAll('.btab'),function(b){b.classList.toggle('on',b===t)});['pk','tm','sh'].forEach(function(v){$('v-'+v).style.display=v===bview?'':'none'});var vv=$('v-'+bview);vv.scrollTop=bview==='sh'?0:vv.scrollHeight;return}
+  if(t.id==='sumx'){openSum(false);return}
+});
+$('bplay').addEventListener('click',function(){setPlay(!playing);if(playing)wait=.05});
+$('bstep').addEventListener('click',function(){setPlay(false);if(idx>=N){openSum(true);return}step()});
+$('bprev').addEventListener('click',function(){setPlay(false);go(idx-1)});
+$('breset').addEventListener('click',function(){setPlay(false);openSum(false);go(0,{force:true});$('bstep').classList.add('pulse')});
+$('spd').addEventListener('change',function(e){speed=+e.target.value});
+function setDet(o){$('bottom').classList.toggle('open',o);$('bdet').textContent=o?'ПОДРОБНОСТИ ▴':'ПОДРОБНОСТИ ▾';if(o){var v=$('v-'+bview);if(v)v.scrollTop=bview==='sh'?0:v.scrollHeight}}
+var GLOSS=[['Клиент','Компьютер, который что-то просит. У нас это твой ПК с Windows.'],['Сервер','Компьютер, который отвечает на просьбы и работает без выключения. У нас это Ubuntu внутри VirtualBox.'],['IP-адрес','Адрес компьютера в сети, как адрес дома. Например 192.168.56.101.'],['Порт','Номер «двери» на сервере. 22: SSH, 80: сайт, 443: защищённый сайт, 5432: база данных.'],['SSH','Способ управлять сервером издалека. Ты печатаешь команды у себя, а выполняются они на сервере. Всё шифруется.'],['Ключ SSH','Пара файлов: публичный («замок») и приватный («ключ»). Замок висит на сервере, ключ хранится только у тебя. Приватный ключ никому не отдаём.'],['root и sudo','root это главный администратор Linux, он может всё. Работать под ним опасно. sudo значит «сделай это от имени администратора».'],['Файрвол (UFW)','Охранник у входа с таблицей «кого пускать». Всё, чего нет в таблице, не проходит.'],['Fail2ban','Охранник-счётчик. Если кто-то много раз ввёл неверный пароль, он банит его адрес на время.'],['Права (chmod)','Кто может читать и менять файл: владелец, группа или все остальные. 640 это «владелец читает и пишет, группа читает, остальным нельзя».'],['Роль в базе','Набор разрешений: что можно читать и менять в базе данных.'],['Хеш','«Перемолотый» пароль. Из него нельзя вернуть пароль, но можно проверить, подходит ли введённый.'],['localhost, 127.0.0.1','Адрес «сам этот компьютер». Что слушает только localhost, снаружи не видно.'],['Nginx и прокси','Вахтёр между гостем и сайтом. Гость говорит только с ним, а сам сайт спрятан.'],['HTTPS и TLS','Шифрование для сайтов. В браузере это замочек. Без него пароли летят открытым текстом.'],['Сертификат','«Паспорт» сайта. Подтверждает, что это тот самый сайт. У нас он самодельный, поэтому браузер ругается, для учёбы это нормально.']];
+$('bgl').addEventListener('click',function(){$('gl').innerHTML=GLOSS.map(function(g){return '<dt>'+esc(g[0])+'</dt><dd>'+esc(g[1])+'</dd>'}).join('');$('gloss').style.display='grid'});
+$('gx').addEventListener('click',function(){$('gloss').style.display='none'});
+var wm=$('welcome');try{if(localStorage.getItem('sx_seen'))wm.style.display='none'}catch(err){}
+$('wgo').addEventListener('click',function(){wm.style.display='none';try{localStorage.setItem('sx_seen','1')}catch(err){}});
+$('bsum').addEventListener('click',function(){openSum(!sumOpen)});
+$('bcam').addEventListener('click',function(){focusStage(curStage)});
+$('vnet').addEventListener('click',function(){setView('net')});
+$('vseq').addEventListener('click',function(){setView('seq')});
+function setView(v){vview=v;$('vnet').classList.toggle('on',v==='net');$('vseq').classList.toggle('on',v==='seq');$('gl').style.display=v==='net'&&GL?'block':'none';$('labels').style.display=v==='net'?'block':'none';$('seqv').style.display=v==='seq'?'block':'none';$('hint').style.display=v==='net'?'':'none';if(v==='seq')renderSeq()}
+document.addEventListener('keydown',function(e){if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;
+  if(e.code==='Space'){e.preventDefault();setPlay(!playing);if(playing)wait=.05}else if(e.code==='ArrowRight'){setPlay(false);step()}else if(e.code==='ArrowLeft'){setPlay(false);go(idx-1)}else if(e.code==='Escape')openSum(false)});
+window.addEventListener('resize',function(){if(vview==='seq')renderSeq()});
+
+/* итоговая панель поверх сцены */
+var sm=document.createElement('div');sm.className='sum';sm.id='sum';$('stagebox').appendChild(sm);
+
+/* цикл */
+var last=performance.now();
+function frame(now){var dt=Math.min(.05,(now-last)/1000);last=now;
+  if(playing){wait-=dt*speed;if(wait<=0)step()}
+  if(GL&&vview==='net')updateScene(dt);
+  requestAnimationFrame(frame)}
+
+GL=initScene();
+if(!GL){$('nogl').style.display='grid';$('hint').style.display='none';$('gl').style.display='none';$('labels').style.display='none';$('vnet').style.display='none';setView('seq')}
+renderTabs();go(0,{force:true});
+if(GL)focusStage(1,true);
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
